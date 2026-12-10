@@ -83,11 +83,13 @@ export const api = {
       return { data: { player: mapPlayer(data) } };
     }
     if (path === '/api/daily-claim') {
+      const { data: before, error: beforeError } = await supabase.from('players').select('last_claim_date').eq('id', uid).single();
+      if (beforeError) throw beforeError;
+      const today = new Date().toISOString().slice(0, 10);
+      const alreadyClaimed = before.last_claim_date === today;
       const { data, error } = await supabase.rpc('claim_daily_points');
       if (error) throw error;
-      const player = mapPlayer(data);
-      const claimed = player.lastClaimDate === new Date().toISOString().slice(0, 10);
-      return { data: { claimed, player } };
+      return { data: { claimed: !alreadyClaimed, player: mapPlayer(data) } };
     }
     if (path === '/api/chat') {
       const text = String(body.text || '').trim();
@@ -139,7 +141,6 @@ export const ws = {
         payload: { entity_type: 'chat', entity_id: 'lobby', data: mapMessage(data) },
       }));
     });
-    const ready = channel.subscribe();
     return {
       connectionId: 'supabase-realtime',
       ready: new Promise<void>((resolve, reject) => {
