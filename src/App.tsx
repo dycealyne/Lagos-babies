@@ -60,6 +60,7 @@ function initials(name: string) {
 }
 
 export default function App() {
+  const isVercelDemo = import.meta.env.VITE_DEPLOY_TARGET === 'vercel';
   const [user, setUser] = useState<any>(null);
   const [player, setPlayer] = useState<Player | null>(null);
   const [players, setPlayers] = useState<Player[]>([]);
@@ -297,6 +298,11 @@ export default function App() {
               <Shield size={16} /> Your own profile
             </span>
           </div>
+          {isVercelDemo && (
+            <p className="vercel-demo-note">
+              Vercel preview mode: your demo profile and activity are saved in this browser only.
+            </p>
+          )}
         </section>
         <div className="welcome-art">
           <div className="orbit orbit-one"></div>
