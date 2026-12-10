@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { auth, api, ws } from '@appdeploy/client';
+import { auth, api, ws } from './supabase-client';
 import {
   Activity,
   Award,
@@ -55,8 +55,8 @@ const medals = [
 function medalFor(points: number) {
   return [...medals].reverse().find(m => points >= m.min) || medals[0];
 }
-function initials(name: string) {
-  return name.slice(0, 2).toUpperCase();
+function initials(name = 'LB') {
+  return String(name || 'LB').slice(0, 2).toUpperCase();
 }
 
 export default function App() {
@@ -224,11 +224,9 @@ export default function App() {
   }
   async function login() {
     try {
-      await auth.signInWithRedirect({
-        scope: 'openid email profile offline_access',
-      });
+      await auth.signInWithRedirect();
     } catch (e: any) {
-      setNotice(e?.message || 'Sign-in could not start. Please retry.');
+      setNotice(e?.message || 'Email sign-in could not start. Please retry.');
     }
   }
   function chooseAvatar(file?: File) {
@@ -598,7 +596,7 @@ export default function App() {
               </article>
               <article className="settings-card password-card">
                 <div className="settings-card-icon"><Shield size={20}/></div>
-                <div className="settings-card-copy"><span className="section-kicker">PASSWORD & SECURITY</span><h3>Passwordless email sign-in</h3><p>This app currently uses secure email sign-in links, not a stored password. There is no password to change in Lagos Babies. Use your email sign-in link whenever you need to access your account.</p></div>
+                <div className="settings-card-copy"><span className="section-kicker">PASSWORD & SECURITY</span><h3>Email sign-in link</h3><p>This app currently uses secure email sign-in links, not a stored password. There is no password to change in Lagos Babies. Use your email sign-in link whenever you need to access your account.</p></div>
                 <span className="settings-status">EMAIL LINK</span>
               </article>
               <article className="settings-card">
