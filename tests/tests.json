@@ -1,0 +1,89 @@
+[
+  {
+    "name": "Email sign-in creates a player and preserves the welcome reward",
+    "sanity": true,
+    "viewport": "desktop",
+    "covers": [
+      "email authentication",
+      "new player account creation",
+      "100 welcome points",
+      "persistent player profile",
+      "session restoration"
+    ],
+    "description": "Verifies a first-time signed-in player gets a durable profile and the one-time welcome balance.",
+    "steps": [
+      "Sign in with a new test email account",
+      "Open the player dashboard",
+      "Refresh the page"
+    ],
+    "expected": "The player profile remains available and the points wallet shows 100 welcome points."
+  },
+  {
+    "name": "Daily reward is limited to one claim per day",
+    "viewport": "desktop",
+    "covers": [
+      "daily 10-point reward",
+      "duplicate daily claim prevention",
+      "atomic points update"
+    ],
+    "description": "Verifies the daily reward adds 10 points once and a second claim does not add more.",
+    "steps": [
+      "Sign in as a player who has not claimed today",
+      "Claim the daily 10 points",
+      "Claim the daily reward again"
+    ],
+    "expected": "The first claim adds 10 points; the second claim reports that today's reward has already been claimed and the balance does not increase again."
+  },
+  {
+    "name": "Update profile and find player in directory",
+    "viewport": "mobile",
+    "covers": [
+      "profile picture upload",
+      "username edit",
+      "gender and location fields",
+      "all-player directory",
+      "medal ring progression",
+      "responsive mobile layout"
+    ],
+    "description": "Verifies player profile details can be edited and appear in the community directory.",
+    "steps": [
+      "Open the player profile editor",
+      "Set a username, gender and location and upload a profile image",
+      "Save and open the player directory"
+    ],
+    "expected": "The updated player profile appears in the directory with the chosen details and a medal-colored profile ring."
+  },
+  {
+    "name": "Community chat delivers messages between players",
+    "viewport": "desktop",
+    "covers": [
+      "community chat",
+      "persistent chat history",
+      "realtime cross-player updates"
+    ],
+    "description": "Verifies two signed-in players can exchange messages in the live lobby.",
+    "steps": [
+      "Actor A signs in and opens Community chat",
+      "Actor B signs in in a second browser and opens Community chat",
+      "Actor A sends a lobby message"
+    ],
+    "expected": "Actor B sees Actor A's new message in the live chat and the message remains in chat history after refresh."
+  },
+  {
+    "name": "Reject invalid profile and chat submissions",
+    "viewport": "mobile",
+    "covers": [
+      "required username validation",
+      "empty chat message validation",
+      "message length limit",
+      "user-visible error feedback"
+    ],
+    "description": "Verifies invalid profile and chat data is rejected without corrupting player records.",
+    "steps": [
+      "Open profile editor and clear the username",
+      "Attempt to save the profile",
+      "Open chat and submit an empty message"
+    ],
+    "expected": "The app shows validation feedback and no invalid profile or empty chat message is saved."
+  }
+]
