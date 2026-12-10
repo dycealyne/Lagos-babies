@@ -1,34 +1,41 @@
 # Lagos Babies
 
-A Lagos Life (Vatar) community web app for players to create profiles, collect rewards, connect in live chat, explore the player directory and leaderboard, and celebrate the community founders.
+A Lagos Life (Vatar) community frontend for player profiles, rewards, the player directory, leaderboard, community chat and founder appreciation.
 
-## Features
-- Email-link sign-in and persistent player sessions
-- First-time player profile onboarding (username, gender, location, optional avatar)
-- 100 welcome points for new players
-- Daily 10-point reward with one-claim-per-day protection
-- Player directory and points leaderboard
-- Live community lobby chat
-- Medal progression and profile rings
-- Settings, profile editing, and sign-out
-- Appreciation page for SHALOM (Vatar / Lagos Life) and Suzzie (Lagos Babies Group)
-- Responsive layouts and animated visual styling
+## Deploy to Vercel
 
-## Stack
-- React 19 + TypeScript
-- Vite
-- Tailwind CSS
-- AppDeploy client and backend SDK
+1. Import this GitHub repository: https://github.com/dycealyne/Lagos-babies
+2. Keep the Framework Preset as **Vite** (or let Vercel detect it).
+3. Use **Node.js 22.x**.
+4. Build command: `npm run build`
+5. Output directory: `dist`
+6. Install command: `npm install`
+7. Deploy. No Vercel environment variables are required for the included browser demo.
+
+The repository includes `vercel.json` and a Vercel-only adapter so the frontend does not try to import the private `@appdeploy/client` package during a Vercel build.
+
+## Important: Vercel demo mode vs. the full community service
+
+The Vercel deployment runs in **browser-local demo mode**. Demo sign-in, profiles, points and chat are stored in that browser's local storage. They do not sync across devices or between different players, and the demo is not a secure production authentication system.
+
+The original live AppDeploy deployment continues to use the AppDeploy authentication, database, storage and realtime backend. To make the Vercel deployment a full multi-user production app, connect a real hosted authentication/database/realtime provider and replace the demo adapter with that provider's server-side API. Do not put service-role keys or database secrets in frontend environment variables.
 
 ## Development
-The source is configured for the AppDeploy runtime. The `@appdeploy/client` and `@appdeploy/sdk` packages are provided by that platform's build/runtime environment.
+
+Requirements: Node.js 22.12 or newer.
 
 ```bash
 npm install
 npm run dev
+npm run build
+npm run preview
 ```
 
-## Deployment
-Live app: https://lagos-babies-axe6gr.v2.appdeploy.ai/
+## Project stack
 
-Backend routes and persistence use the AppDeploy SDK. Configure the AppDeploy environment and authentication provider before deploying outside the original AppDeploy project.
+- React 19 + TypeScript
+- Vite 8
+- Tailwind CSS
+- Lucide icons
+
+Live AppDeploy version: https://lagos-babies-axe6gr.v2.appdeploy.ai/
