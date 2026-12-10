@@ -1,0 +1,16 @@
+{
+  "methods": [
+    "email"
+  ],
+  "headline": "Welcome to Lagos Babies",
+  "subtitle": "Sign in with your email. First-time players will complete their player profile before entering the community.",
+  "style": {
+    "mode": "light",
+    "accentColor": "#b88b43",
+    "backgroundColor": "#f7f5ef",
+    "panelColor": "#ffffff",
+    "textColor": "#23312d",
+    "fontFamily": "DM Sans, sans-serif",
+    "borderRadius": 14
+  }
+}
