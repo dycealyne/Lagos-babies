@@ -1,0 +1,913 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { auth, api, ws } from '@appdeploy/client';
+import {
+  Activity,
+  Award,
+  Camera,
+  Check,
+  ChevronRight,
+  Coins,
+  Crown,
+  Gift,
+  Home,
+  LogOut,
+  MapPin,
+  MessageCircle,
+  Search,
+  Send,
+  Settings,
+  Heart,
+  Shield,
+  Sparkles,
+  Trophy,
+  Users,
+  X,
+} from 'lucide-react';
+
+type Player = {
+  id: string;
+  username: string;
+  gender: string;
+  location: string;
+  avatarUrl: string;
+  points: number;
+  createdAt: number;
+  lastClaimDate?: string;
+  profileComplete?: boolean;
+};
+type ChatMessage = {
+  id: string;
+  userId: string;
+  username: string;
+  avatarUrl: string;
+  text: string;
+  createdAt: number;
+};
+const medals = [
+  { name: 'Bronze', min: 0, color: '#bd8054', next: 'Silver' },
+  { name: 'Silver', min: 50, color: '#c5ced8', next: 'Gold' },
+  { name: 'Gold', min: 100, color: '#f4c95d', next: 'Platinum' },
+  { name: 'Platinum', min: 200, color: '#8dd8e8', next: 'Diamond' },
+  { name: 'Diamond', min: 350, color: '#9b8cff', next: 'Elite' },
+  { name: 'Elite', min: 550, color: '#ff7bc5', next: 'Legend' },
+  { name: 'Legend', min: 800, color: '#ff9c53', next: 'Legend' },
+];
+function medalFor(points: number) {
+  return [...medals].reverse().find(m => points >= m.min) || medals[0];
+}
+function initials(name: string) {
+  return name.slice(0, 2).toUpperCase();
+}
+
+export default function App() {
+  const [user, setUser] = useState<any>(null);
+  const [player, setPlayer] = useState<Player | null>(null);
+  const [players, setPlayers] = useState<Player[]>([]);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [tab, setTab] = useState('home');
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [search, setSearch] = useState('');
+  const [chatText, setChatText] = useState('');
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [username, setUsername] = useState('');
+  const [gender, setGender] = useState('Prefer not to say');
+  const [location, setLocation] = useState('');
+  const [avatarData, setAvatarData] = useState('');
+  const socketRef = useRef<any>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  async function loadCommunity() {
+    const [p, c] = await Promise.all([
+      api.get('/api/players'),
+      api.get('/api/chat'),
+    ]);
+    setPlayers(p.data.players || []);
+    setMessages(c.data.messages || []);
+  }
+  async function startSession(current: any) {
+    setUser(current);
+    const response = await api.post('/api/session', {});
+    setPlayer(response.data.player);
+    setUsername(
+      response.data.player.username ||
+        current.name ||
+        current.email?.split('@')[0] ||
+        'New Player'
+    );
+    setGender(response.data.player.profileComplete ? (response.data.player.gender || '') : '');
+    setLocation(response.data.player.location || '');
+    await loadCommunity();
+    setLoading(false);
+  }
+  useEffect(() => {
+    let active = true;
+    auth
+      .getUser()
+      .then(async current => {
+        if (!active) return;
+        if (current) await startSession(current);
+        else setLoading(false);
+      })
+      .catch(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (!user) return;
+    const conn = ws.connect();
+    socketRef.current = conn;
+    conn.onMessage((message: any) => {
+      if (
+        message?.type === 'entity.update' &&
+        message.payload?.entity_type === 'chat' &&
+        message.payload?.entity_id === 'lobby'
+      ) {
+        const incoming = message.payload.data as ChatMessage;
+        setMessages(old =>
+          old.some(m => m.id === incoming.id)
+            ? old
+            : [...old, incoming].slice(-100)
+        );
+      }
+    });
+    conn.ready
+      .then(() =>
+        api.post('/api/subscriptions', {
+          entity_type: 'chat',
+          entity_id: 'lobby',
+          connection_id: conn.connectionId,
+        })
+      )
+      .catch(() =>
+        setNotice(
+          'Live chat connection unavailable. You can still refresh messages.'
+        )
+      );
+    return () => {
+      conn.disconnect();
+      socketRef.current = null;
+    };
+  }, [user?.userId]);
+  const medal = useMemo(() => medalFor(player?.points || 0), [player?.points]);
+  const nextMedal = medals[medals.indexOf(medal) + 1];
+  const filteredPlayers = players
+    .filter(p => p.username.toLowerCase().includes(search.toLowerCase()))
+    .sort((a, b) => b.points - a.points);
+  async function saveProfile() {
+    if (!username.trim() || !gender || !location.trim()) {
+      setNotice('Please complete your username, gender and location.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const result = await api.put('/api/profile', {
+        username: username.trim(),
+        gender,
+        location: location.trim(),
+        avatarData,
+      });
+      setPlayer(result.data.player);
+      setGender(result.data.player.gender || '');
+      setAvatarData('');
+      setProfileOpen(false);
+      await loadCommunity();
+      setNotice('Your player profile has been updated.');
+    } catch {
+      setNotice('Could not save your profile. Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function claimDaily() {
+    setBusy(true);
+    try {
+      const result = await api.post('/api/daily-claim', {});
+      setPlayer(result.data.player);
+      await loadCommunity();
+      setNotice(
+        result.data.claimed
+          ? '10 points added to your wallet. Come back tomorrow!'
+          : 'You have already claimed today. See you tomorrow!'
+      );
+    } catch (e: any) {
+      setNotice(
+        e?.response?.data?.error || 'Daily claim failed. Please try again.'
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function sendMessage(e: React.FormEvent) {
+    e.preventDefault();
+    if (!chatText.trim()) return;
+    try {
+      const result = await api.post('/api/chat', { text: chatText.trim() });
+      setMessages(old => [...old, result.data.message].slice(-100));
+      setChatText('');
+    } catch {
+      setNotice('Message could not be sent.');
+    }
+  }
+  async function logout() {
+    await auth.signOut();
+    setUser(null);
+    setPlayer(null);
+    setPlayers([]);
+    setMessages([]);
+    setTab('home');
+  }
+  async function login() {
+    try {
+      await auth.signInWithRedirect({
+        scope: 'openid email profile offline_access',
+      });
+    } catch (e: any) {
+      setNotice(e?.message || 'Sign-in could not start. Please retry.');
+    }
+  }
+  function chooseAvatar(file?: File) {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setNotice('Choose an image file.');
+      return;
+    }
+    if (file.size > 3 * 1024 * 1024) {
+      setNotice('Please choose an image smaller than 3 MB.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () =>
+      setAvatarData(String(reader.result || '').split(',')[1] || '');
+    reader.readAsDataURL(file);
+  }
+  if (loading)
+    return (
+      <div className="loading-screen">
+        <div className="brand-mark">LB</div>
+        <div className="loader"></div>
+        <p>Entering Lagos Babies...</p>
+      </div>
+    );
+  if (!user || !player)
+    return (
+      <main className="welcome-screen">
+        <div className="welcome-glow"></div>
+        <nav className="welcome-nav">
+          <div className="brand">
+            <span className="brand-mark">LB</span>
+            <span>
+              LAGOS <b>BABIES</b>
+            </span>
+          </div>
+          <span className="live-pill">
+            <i /> THE CITY IS ALIVE
+          </span>
+        </nav>
+        <section className="welcome-content">
+          <div className="eyebrow">
+            <Sparkles size={14} /> THE OFFICIAL LAGOS LIFE COMMUNITY
+          </div>
+          <h1>
+            Your city.
+            <br />
+            <em>Your people.</em>
+            <br />
+            Your legacy.
+          </h1>
+          <p className="welcome-copy">
+            Meet the players, build your name, collect points and rise through
+            the medals. Lagos is calling.
+          </p>
+          <button className="primary-btn" onClick={login}>
+            Enter the community <ChevronRight size={18} />
+          </button>
+          <div className="welcome-perks">
+            <span>
+              <Gift size={16} /> 100 welcome points
+            </span>
+            <span>
+              <Coins size={16} /> 10 daily points
+            </span>
+            <span>
+              <Shield size={16} /> Your own profile
+            </span>
+          </div>
+        </section>
+        <div className="welcome-art">
+          <div className="orbit orbit-one"></div>
+          <div className="orbit orbit-two"></div>
+          <div className="city-disc">
+            <span>LB</span>
+            <small>LAGOS BABIES</small>
+          </div>
+          <div className="float-tag tag-one">
+            <Crown size={15} /> RISE TO ELITE
+          </div>
+          <div className="float-tag tag-two">
+            <Coins size={15} /> 100 POINTS
+          </div>
+        </div>
+        <footer className="welcome-foot">
+          A COMMUNITY BUILT BY PLAYERS, FOR PLAYERS <span>✦</span> LAGOS,
+          NIGERIA
+        </footer>
+        {notice && (
+          <div className="toast">
+            {notice}
+            <button onClick={() => setNotice('')}>
+              <X size={14} />
+            </button>
+          </div>
+        )}
+      </main>
+    );
+
+  const avatar = player.avatarUrl;
+  const avatarStyle = {
+    borderColor: medal.color,
+    boxShadow: `0 0 0 3px ${medal.color}22, 0 0 22px ${medal.color}55`,
+  };
+  return (
+    <div className="app-shell">
+      <aside className="sidebar">
+        <div className="brand">
+          <span className="brand-mark">LB</span>
+          <span>
+            LAGOS <b>BABIES</b>
+          </span>
+        </div>
+        <div className="side-label">YOUR SPACE</div>
+        <nav className="side-nav">
+          {[
+            ['home', 'Home', Home],
+            ['chat', 'Community chat', MessageCircle],
+            ['players', 'All players', Users],
+            ['ranks', 'Leaderboard', Trophy],
+            ['appreciation', 'Appreciation', Heart],
+            ['settings', 'Settings', Settings],
+          ].map(([id, label, Icon]: any) => (
+            <button
+              key={id}
+              className={tab === id ? 'active' : ''}
+              onClick={() => setTab(id)}
+            >
+              <Icon size={18} />
+              <span>{label}</span>
+              {id === 'chat' && <i className="nav-live" />}
+            </button>
+          ))}
+        </nav>
+        <div className="sidebar-bottom">
+          <div className="mini-player">
+            <div className="avatar small" style={avatarStyle}>
+              {avatar ? <img src={avatar} /> : initials(player.username)}
+            </div>
+            <div>
+              <b>{player.username}</b>
+              <small>{medal.name} member</small>
+            </div>
+          </div>
+          <button className="side-logout" onClick={logout}>
+            <LogOut size={16} /> Log out
+          </button>
+          <div className="side-foot">LAGOS BABIES © 2026</div>
+        </div>
+      </aside>
+      <main className="main-area">
+        <header className="topbar">
+          <div>
+            <span className="breadcrumb">LAGOS BABIES</span>
+            <span className="crumb-divider">/</span>
+            <span className="crumb-current">
+              {tab === 'home'
+                ? 'Dashboard'
+                : tab === 'chat'
+                  ? 'Community chat'
+                  : tab === 'players'
+                    ? 'Player directory'
+                    : tab === 'ranks'
+                      ? 'Leaderboard'
+                      : tab === 'appreciation'
+                        ? 'Appreciation'
+                        : 'Settings'}
+            </span>
+          </div>
+          <div className="top-actions">
+            <span className="online-chip">
+              <i /> COMMUNITY LIVE
+            </span>
+            <button
+              className="profile-trigger"
+              onClick={() => setProfileOpen(true)}
+            >
+              <div className="avatar tiny" style={avatarStyle}>
+                {avatar ? <img src={avatar} /> : initials(player.username)}
+              </div>
+              <span>{player.username}</span>
+              <ChevronRight size={14} />
+            </button>
+          </div>
+        </header>
+        <div className="page-content">
+          {tab === 'home' && (
+            <>
+              <section className="hero-card">
+                <div className="hero-copy">
+                  <div className="eyebrow">
+                    <Sparkles size={13} /> WELCOME TO YOUR CITY
+                  </div>
+                  <h1>
+                    What’s good,
+                    <br />
+                    <em>{player.username}?</em>
+                  </h1>
+                  <p>
+                    Your Lagos story is just getting started. Make every point
+                    count.
+                  </p>
+                  <button
+                    className="hero-btn"
+                    onClick={() => setTab('players')}
+                  >
+                    Explore the community <ChevronRight size={16} />
+                  </button>
+                </div>
+                <div className="hero-emblem">
+                  <div className="hero-ring">
+                    <span>LB</span>
+                    <small>EST. LAGOS</small>
+                  </div>
+                  <div className="hero-spark">✦</div>
+                </div>
+                <div className="hero-watermark">LAGOS</div>
+              </section>
+              <div className="section-heading">
+                <div>
+                  <span className="section-kicker">YOUR PROGRESS</span>
+                  <h2>Player overview</h2>
+                </div>
+                <span className="date-stamp">
+                  <Activity size={14} /> YOUR ACCOUNT IS ACTIVE
+                </span>
+              </div>
+              <section className="stats-grid">
+                <article className="stat-card points-card">
+                  <div className="stat-top">
+                    <span>POINTS WALLET</span>
+                    <Coins size={17} />
+                  </div>
+                  <strong>{player.points.toLocaleString()}</strong>
+                  <small>Available reward points</small>
+                  <div className="stat-bottom">
+                    <span>✦ LAGOS CURRENCY</span>
+                    <span>+10 DAILY</span>
+                  </div>
+                </article>
+                <article className="stat-card">
+                  <div className="stat-top">
+                    <span>YOUR MEDAL</span>
+                    <Award size={17} />
+                  </div>
+                  <div className="medal-stat" style={{ color: medal.color }}>
+                    {medal.name}
+                  </div>
+                  <small>Your current player status</small>
+                  <div className="medal-line">
+                    <span
+                      style={{
+                        width: `${nextMedal ? Math.min(100, ((player.points - medal.min) / (nextMedal.min - medal.min)) * 100) : 100}%`,
+                        background: medal.color,
+                      }}
+                    />
+                  </div>
+                  <div className="stat-bottom">
+                    <span>
+                      {nextMedal
+                        ? nextMedal.min -
+                          player.points +
+                          ' TO ' +
+                          nextMedal.name.toUpperCase()
+                        : 'TOP TIER REACHED'}
+                    </span>
+                  </div>
+                </article>
+                <article className="stat-card">
+                  <div className="stat-top">
+                    <span>COMMUNITY</span>
+                    <Users size={17} />
+                  </div>
+                  <strong>{players.length.toLocaleString()}</strong>
+                  <small>Registered players</small>
+                  <div className="stat-bottom">
+                    <span>✦ ONE CITY, ONE FAMILY</span>
+                    <span>VIEW ALL ↗</span>
+                  </div>
+                </article>
+              </section>
+              <section className="daily-card">
+                <div className="daily-icon">
+                  <Gift size={24} />
+                </div>
+                <div className="daily-copy">
+                  <span className="section-kicker">YOUR DAILY DROP</span>
+                  <h3>10 points. Every single day.</h3>
+                  <p>
+                    Check in, claim your points and keep climbing the ranks.
+                  </p>
+                </div>
+                <button
+                  className="claim-btn"
+                  onClick={claimDaily}
+                  disabled={busy}
+                >
+                  {busy ? 'Please wait' : 'Claim 10 points'}{' '}
+                  <ChevronRight size={16} />
+                </button>
+              </section>
+              <div className="section-heading lower">
+                <div>
+                  <span className="section-kicker">THE CITY'S FINEST</span>
+                  <h2>Top players</h2>
+                </div>
+                <button className="text-link" onClick={() => setTab('ranks')}>
+                  Full leaderboard <ChevronRight size={15} />
+                </button>
+              </div>
+              <PlayerStrip
+                players={players
+                  .slice()
+                  .sort((a, b) => b.points - a.points)
+                  .slice(0, 4)}
+              />
+            </>
+          )}
+          {tab === 'appreciation' && (
+            <section className="tribute-page">
+              <div className="tribute-hero">
+                <span className="section-kicker"><Heart size={13}/> BUILT WITH VISION. POWERED BY COMMUNITY.</span>
+                <h1>A little love.<br/><em>A lot of gratitude.</em></h1>
+                <p>Great communities begin with people who believe in bringing others together. Today, Lagos Babies celebrates the people behind the vision.</p>
+                <div className="tribute-stars">✦　✧　✦</div>
+              </div>
+              <div className="tribute-grid">
+                <article className="tribute-card">
+                  <div className="tribute-icon"><Crown size={25}/></div>
+                  <span className="section-kicker">THE WORLD OF LAGOS LIFE</span>
+                  <h2>SHALOM</h2>
+                  <h3>Founder of Vatar (Lagos Life)</h3>
+                  <p>With deep respect and sincere appreciation, we celebrate SHALOM for the vision behind Vatar (Lagos Life). Thank you for creating a world where players can connect, build friendships, share experiences and make unforgettable memories.</p>
+                  <p>Your creativity and leadership have helped bring a vibrant community to life. We recognise the effort behind the platform and celebrate the opportunity it gives people to come together.</p>
+                  <div className="tribute-signoff">WITH RESPECT & GRATITUDE <span>✦</span></div>
+                </article>
+                <article className="tribute-card suzzie-card">
+                  <div className="tribute-icon"><Heart size={25}/></div>
+                  <span className="section-kicker">THE HEART OF OUR GROUP</span>
+                  <h2>Suzzie</h2>
+                  <h3>Founder of Lagos Babies Group</h3>
+                  <p>To Suzzie, our heartfelt love and appreciation. Thank you for founding Lagos Babies and giving our members a place to belong, interact, support one another and create beautiful memories.</p>
+                  <p>Your care, dedication and the community you have built mean so much. May Lagos Babies continue to grow in unity, friendship, joy and unforgettable moments.</p>
+                  <div className="tribute-signoff">LOVE FROM THE LAGOS BABIES FAMILY <span>♥</span></div>
+                </article>
+              </div>
+              <div className="tribute-footer">TO THE PEOPLE WHO MAKE COMMUNITY MEAN SOMETHING <span>— THANK YOU.</span></div>
+            </section>
+          )}
+          {tab === 'settings' && (
+            <section className="settings-page">
+              <div className="directory-heading"><div><span className="section-kicker">YOUR ACCOUNT, YOUR CONTROL</span><h1>Account <em>settings</em></h1><p>Manage your profile and keep your sign-in secure.</p></div></div>
+              <article className="settings-card">
+                <div className="settings-card-icon"><Shield size={20}/></div>
+                <div className="settings-card-copy"><span className="section-kicker">ACCOUNT DETAILS</span><h3>Sign-in account</h3><p>{user.email || 'Your authenticated Lagos Babies account'}</p></div>
+                <span className="settings-status">SIGNED IN</span>
+              </article>
+              <article className="settings-card">
+                <div className="settings-card-icon"><Heart size={20}/></div>
+                <div className="settings-card-copy"><span className="section-kicker">PLAYER IDENTITY</span><h3>Profile information</h3><p>Update your username, profile picture, gender and location.</p></div>
+                <button className="settings-action" onClick={()=>setProfileOpen(true)}>Edit profile <ChevronRight size={15}/></button>
+              </article>
+              <article className="settings-card password-card">
+                <div className="settings-card-icon"><Shield size={20}/></div>
+                <div className="settings-card-copy"><span className="section-kicker">PASSWORD & SECURITY</span><h3>Passwordless email sign-in</h3><p>This app currently uses secure email sign-in links, not a stored password. There is no password to change in Lagos Babies. Use your email sign-in link whenever you need to access your account.</p></div>
+                <span className="settings-status">EMAIL LINK</span>
+              </article>
+              <article className="settings-card">
+                <div className="settings-card-icon"><LogOut size={20}/></div>
+                <div className="settings-card-copy"><span className="section-kicker">SESSION CONTROL</span><h3>Sign out of this device</h3><p>Your account and player progress remain saved when you log out.</p></div>
+                <button className="settings-action danger-action" onClick={logout}>Log out <LogOut size={15}/></button>
+              </article>
+            </section>
+          )}
+          {tab === 'chat' && (
+            <section className="chat-layout">
+              <div className="chat-heading">
+                <div>
+                  <span className="section-kicker">THE CITY NEVER SLEEPS</span>
+                  <h1>
+                    Community <em>chat</em>
+                  </h1>
+                  <p>Talk, connect and keep the Lagos energy alive.</p>
+                </div>
+                <span className="online-chip">
+                  <i /> LIVE ROOM
+                </span>
+              </div>
+              <div className="chat-panel">
+                <div className="chat-panel-head">
+                  <div className="room-avatar">
+                    <MessageCircle size={18} />
+                  </div>
+                  <div>
+                    <b>Lagos Babies Lobby</b>
+                    <small>Community conversation · Live updates</small>
+                  </div>
+                  <span className="room-status">
+                    <i /> ACTIVE
+                  </span>
+                </div>
+                <div className="messages">
+                  {messages.length === 0 ? (
+                    <div className="empty-chat">
+                      <MessageCircle size={28} />
+                      <b>It's quiet in here.</b>
+                      <span>Start the conversation and welcome everyone.</span>
+                    </div>
+                  ) : (
+                    messages.map(m => (
+                      <div
+                        className={
+                          m.userId === user.userId
+                            ? 'message-row own'
+                            : 'message-row'
+                        }
+                        key={m.id}
+                      >
+                        <div className="avatar message-avatar">
+                          {m.avatarUrl ? (
+                            <img src={m.avatarUrl} />
+                          ) : (
+                            initials(m.username)
+                          )}
+                        </div>
+                        <div className="message-body">
+                          <div className="message-meta">
+                            <b>{m.username}</b>
+                            <time>
+                              {new Date(m.createdAt).toLocaleTimeString([], {
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </time>
+                          </div>
+                          <div className="message-bubble">{m.text}</div>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+                <form className="chat-compose" onSubmit={sendMessage}>
+                  <input
+                    value={chatText}
+                    onChange={e => setChatText(e.target.value)}
+                    placeholder="Drop a message to the community..."
+                    maxLength={500}
+                  />
+                  <button disabled={!chatText.trim()}>
+                    <Send size={17} />
+                  </button>
+                </form>
+              </div>
+            </section>
+          )}
+          {tab === 'players' && (
+            <section>
+              <div className="directory-heading">
+                <div>
+                  <span className="section-kicker">
+                    EVERY PLAYER. EVERY STORY.
+                  </span>
+                  <h1>
+                    The player <em>directory</em>
+                  </h1>
+                  <p>All registered Lagos Babies members, from day one.</p>
+                </div>
+                <div className="directory-count">
+                  <Users size={18} />
+                  <b>{players.length}</b>
+                  <span>PLAYERS</span>
+                </div>
+              </div>
+              <div className="search-bar">
+                <Search size={18} />
+                <input
+                  value={search}
+                  onChange={e => setSearch(e.target.value)}
+                  placeholder="Search players by username..."
+                />
+              </div>
+              <div className="player-grid">
+                {filteredPlayers.map(p => (
+                  <PlayerCard key={p.id} player={p} />
+                ))}
+              </div>
+              {filteredPlayers.length === 0 && (
+                <div className="empty-state">
+                  No players found. Try another username.
+                </div>
+              )}
+            </section>
+          )}
+          {tab === 'ranks' && (
+            <section>
+              <div className="directory-heading">
+                <div>
+                  <span className="section-kicker">EARN YOUR PLACE</span>
+                  <h1>
+                    The city <em>rankings</em>
+                  </h1>
+                  <p>Every point takes you closer to the top.</p>
+                </div>
+                <div className="directory-count">
+                  <Trophy size={18} />
+                  <b>{players.length}</b>
+                  <span>RANKED</span>
+                </div>
+              </div>
+              <div className="ranking-list">
+                {players
+                  .slice()
+                  .sort((a, b) => b.points - a.points)
+                  .map((p, i) => (
+                    <div className="rank-row" key={p.id}>
+                      <span className="rank-number">
+                        {String(i + 1).padStart(2, '0')}
+                      </span>
+                      <div
+                        className="avatar rank-avatar"
+                        style={{ borderColor: medalFor(p.points).color }}
+                      >
+                        {p.avatarUrl ? (
+                          <img src={p.avatarUrl} />
+                        ) : (
+                          initials(p.username)
+                        )}
+                      </div>
+                      <div className="rank-person">
+                        <b>{p.username}</b>
+                        <small>
+                          {p.location || 'Lagos'} · {medalFor(p.points).name}
+                        </small>
+                      </div>
+                      <div
+                        className="rank-medal"
+                        style={{ color: medalFor(p.points).color }}
+                      >
+                        {medalFor(p.points).name}
+                      </div>
+                      <strong>
+                        {p.points.toLocaleString()} <small>PTS</small>
+                      </strong>
+                    </div>
+                  ))}
+              </div>
+            </section>
+          )}
+        </div>
+      </main>
+      {(profileOpen || !player.profileComplete) && (
+        <div className="modal-backdrop" onClick={() => { if (player.profileComplete) setProfileOpen(false); }}>
+          <section className="profile-modal" onClick={e => e.stopPropagation()}>
+            {player.profileComplete && <button className="modal-close" onClick={() => setProfileOpen(false)}><X size={18} /></button>}
+            <span className="section-kicker">{player.profileComplete ? 'MAKE IT YOURS' : 'WELCOME TO LAGOS BABIES'}</span>
+            <h2>{player.profileComplete ? 'Your player profile' : 'Complete your player profile'}</h2>
+            <p>{player.profileComplete ? "Let the community know who's behind the name." : 'Before entering the community, tell us your player details. Your 100 welcome points are waiting.'}</p>
+            <div className="avatar-editor">
+              <div className="avatar large" style={avatarStyle}>
+                {avatarData ? (
+                  <img src={'data:image/jpeg;base64,' + avatarData} />
+                ) : avatar ? (
+                  <img src={avatar} />
+                ) : (
+                  initials(player.username)
+                )}
+              </div>
+              <button onClick={() => fileRef.current?.click()}>
+                <Camera size={15} /> Change photo
+              </button>
+              <input
+                ref={fileRef}
+                type="file"
+                accept="image/*"
+                hidden
+                onChange={e => chooseAvatar(e.target.files?.[0])}
+              />
+            </div>
+            <label>
+              USERNAME
+              <input
+                value={username}
+                onChange={e => setUsername(e.target.value)}
+                maxLength={24}
+              />
+            </label>
+            <label>
+              GENDER
+              <select required value={gender} onChange={e => setGender(e.target.value)}>
+                <option value="" disabled>Select your gender</option>
+                <option>Prefer not to say</option>
+                <option>Male</option>
+                <option>Female</option>
+                <option>Other</option>
+              </select>
+            </label>
+            <label>
+              LOCATION
+              <input
+                value={location}
+                onChange={e => setLocation(e.target.value)}
+                placeholder="e.g. Ikeja, Lagos"
+                required
+              />
+            </label>
+            <button
+              className="save-profile"
+              disabled={busy}
+              onClick={saveProfile}
+            >
+              {busy ? 'Saving...' : player.profileComplete ? 'Save profile' : 'Complete profile & enter'} <Check size={16} />
+            </button>
+          </section>
+        </div>
+      )}
+      {notice && (
+        <div className="toast">
+          {notice}
+          <button onClick={() => setNotice('')}>
+            <X size={14} />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function PlayerStrip({ players }: { players: Player[] }) {
+  return (
+    <div className="top-player-strip">
+      {players.map((p, i) => (
+        <div className="strip-player" key={p.id}>
+          <span className="strip-rank">0{i + 1}</span>
+          <div
+            className="avatar strip-avatar"
+            style={{ borderColor: medalFor(p.points).color }}
+          >
+            {p.avatarUrl ? <img src={p.avatarUrl} /> : initials(p.username)}
+          </div>
+          <div>
+            <b>{p.username}</b>
+            <small>
+              {medalFor(p.points).name} · {p.points} pts
+            </small>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+function PlayerCard({ player }: { player: Player }) {
+  const m = medalFor(player.points);
+  return (
+    <article className="player-card">
+      <div className="player-card-top">
+        <div
+          className="avatar player-card-avatar"
+          style={{ borderColor: m.color, boxShadow: `0 0 0 3px ${m.color}22` }}
+        >
+          {player.avatarUrl ? (
+            <img src={player.avatarUrl} />
+          ) : (
+            initials(player.username)
+          )}
+        </div>
+        <span
+          className="player-medal"
+          style={{ color: m.color, borderColor: m.color + '55' }}
+        >
+          {m.name}
+        </span>
+      </div>
+      <h3>{player.username}</h3>
+      <p>
+        <MapPin size={13} /> {player.location || 'Location not set'}
+      </p>
+      <div className="player-card-foot">
+        <span>{player.gender || 'Not specified'}</span>
+        <b>{player.points.toLocaleString()} PTS</b>
+      </div>
+    </article>
+  );
+}
