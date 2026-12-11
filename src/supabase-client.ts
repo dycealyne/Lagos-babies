@@ -41,15 +41,19 @@ export const auth = {
     const u = data.user;
     return u ? { userId: u.id, email: u.email, name: u.user_metadata?.name || u.email?.split('@')[0] } : null;
   },
-  async signInWithRedirect() {
-    const email = window.prompt('Enter your email address. We will send you a secure sign-in link:');
-    if (!email?.trim()) return;
-    const { error } = await supabase.auth.signInWithOtp({
+  async sendEmailCode(email: string) {
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail) throw new Error('Enter your email address.');
+    const { error } = await supabase.auth.signInWithOtp({ email: cleanEmail });
+    if (error) throw error;
+  },
+  async verifyEmailCode(email: string, token: string) {
+    const { error } = await supabase.auth.verifyOtp({
       email: email.trim().toLowerCase(),
-      options: { emailRedirectTo: window.location.origin },
+      token: token.trim(),
+      type: 'email',
     });
     if (error) throw error;
-    window.alert('Check your email and tap the Lagos Babies sign-in link to continue.');
   },
   async signOut() {
     const { error } = await supabase.auth.signOut();
