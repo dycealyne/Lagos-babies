@@ -68,6 +68,9 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
+  const [loginEmail, setLoginEmail] = useState('');
+  const [loginCode, setLoginCode] = useState('');
+  const [codeSent, setCodeSent] = useState(false);
   const [search, setSearch] = useState('');
   const [chatText, setChatText] = useState('');
   const [profileOpen, setProfileOpen] = useState(false);
@@ -221,11 +224,30 @@ export default function App() {
     setMessages([]);
     setTab('home');
   }
-  async function login() {
+  async function login(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
     try {
-      await auth.signInWithRedirect();
+      await auth.sendEmailCode(loginEmail);
+      setCodeSent(true);
+      setNotice('A six-digit code has been sent. Check your email.');
     } catch (e: any) {
-      setNotice(e?.message || 'Email sign-in could not start. Please retry.');
+      setNotice(e?.message || 'Could not send your code. Please retry.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function verifyLoginCode(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      await auth.verifyEmailCode(loginEmail, loginCode);
+      const current = await auth.getUser();
+      if (current) await startSession(current);
+    } catch (e: any) {
+      setNotice(e?.message || 'That code could not be verified. Check it and try again.');
+    } finally {
+      setBusy(false);
     }
   }
   function chooseAvatar(file?: File) {
@@ -281,9 +303,23 @@ export default function App() {
             Meet the players, build your name, collect points and rise through
             the medals. Lagos is calling.
           </p>
-          <button className="primary-btn" onClick={login}>
-            Enter the community <ChevronRight size={18} />
-          </button>
+          {!codeSent ? (
+            <form className="login-form" onSubmit={login}>
+              <input type="email" value={loginEmail} onChange={e => setLoginEmail(e.target.value)} placeholder="Enter your email address" autoComplete="email" required />
+              <button className="primary-btn" type="submit" disabled={busy}>
+                {busy ? 'Sending code...' : 'Send login code'} <ChevronRight size={18} />
+              </button>
+            </form>
+          ) : (
+            <form className="login-form" onSubmit={verifyLoginCode}>
+              <p className="welcome-copy">Enter the six-digit code sent to {loginEmail}. You can read it on another device and enter it here.</p>
+              <input type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} pattern="[0-9]{6}" value={loginCode} onChange={e => setLoginCode(e.target.value.replace(/\\D/g, '').slice(0, 6))} placeholder="6-digit email code" required />
+              <button className="primary-btn" type="submit" disabled={busy || loginCode.length !== 6}>
+                {busy ? 'Verifying...' : 'Verify & enter'} <ChevronRight size={18} />
+              </button>
+              <button className="text-link" type="button" onClick={() => { setCodeSent(false); setLoginCode(''); }}>Use another email</button>
+            </form>
+          )}
           <div className="welcome-perks">
             <span>
               <Gift size={16} /> 100 welcome points
