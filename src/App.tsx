@@ -68,6 +68,7 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
+  const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');
   const [loginEmail, setLoginEmail] = useState('');
   const [loginCode, setLoginCode] = useState('');
   const [codeSent, setCodeSent] = useState(false);
@@ -228,7 +229,7 @@ export default function App() {
     e.preventDefault();
     setBusy(true);
     try {
-      await auth.sendEmailCode(loginEmail);
+      await auth.sendEmailCode(loginEmail, authMode);
       setCodeSent(true);
       setNotice('A six-digit code has been sent. Check your email.');
     } catch (e: any) {
@@ -303,23 +304,42 @@ export default function App() {
             Meet the players, build your name, collect points and rise through
             the medals. Lagos is calling.
           </p>
-          {!codeSent ? (
-            <form className="login-form" onSubmit={login}>
-              <input type="email" value={loginEmail} onChange={e => setLoginEmail(e.target.value)} placeholder="Enter your email address" autoComplete="email" required />
-              <button className="primary-btn" type="submit" disabled={busy}>
-                {busy ? 'Sending code...' : 'Send login code'} <ChevronRight size={18} />
+          <section className="auth-card" aria-label="Account access">
+            <div className="auth-tabs" role="tablist" aria-label="Choose account action">
+              <button type="button" role="tab" aria-selected={authMode === 'login'} className={authMode === 'login' ? 'active' : ''} onClick={() => { setAuthMode('login'); setCodeSent(false); setLoginCode(''); }}>
+                Log In
               </button>
-            </form>
-          ) : (
-            <form className="login-form" onSubmit={verifyLoginCode}>
-              <p className="welcome-copy">Enter the six-digit code sent to {loginEmail}. You can read it on another device and enter it here.</p>
-              <input type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} pattern="[0-9]{6}" value={loginCode} onChange={e => setLoginCode(e.target.value.replace(/\\D/g, '').slice(0, 6))} placeholder="6-digit email code" required />
-              <button className="primary-btn" type="submit" disabled={busy || loginCode.length !== 6}>
-                {busy ? 'Verifying...' : 'Verify & enter'} <ChevronRight size={18} />
+              <button type="button" role="tab" aria-selected={authMode === 'signup'} className={authMode === 'signup' ? 'active' : ''} onClick={() => { setAuthMode('signup'); setCodeSent(false); setLoginCode(''); }}>
+                Sign Up
               </button>
-              <button className="text-link" type="button" onClick={() => { setCodeSent(false); setLoginCode(''); }}>Use another email</button>
-            </form>
-          )}
+            </div>
+            {!codeSent ? (
+              <form className="login-form" onSubmit={login}>
+                <div className="auth-intro">
+                  <strong>{authMode === 'login' ? 'Welcome back' : 'Join Lagos Babies'}</strong>
+                  <span>{authMode === 'login' ? 'Log in to continue to your community.' : 'Create your player account with your email.'}</span>
+                </div>
+                <label className="auth-label" htmlFor="auth-email">EMAIL ADDRESS</label>
+                <input id="auth-email" type="email" value={loginEmail} onChange={e => setLoginEmail(e.target.value)} placeholder="Enter your email address" autoComplete="email" required />
+                <button className="primary-btn" type="submit" disabled={busy}>
+                  {busy ? 'Sending code...' : authMode === 'login' ? 'Continue to log in' : 'Create account'} <ChevronRight size={18} />
+                </button>
+              </form>
+            ) : (
+              <form className="login-form" onSubmit={verifyLoginCode}>
+                <div className="auth-intro">
+                  <strong>Check your email</strong>
+                  <span>Enter the six-digit code sent to {loginEmail}. You can read it on another device and enter it here.</span>
+                </div>
+                <label className="auth-label" htmlFor="auth-code">VERIFICATION CODE</label>
+                <input id="auth-code" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} pattern="[0-9]{6}" value={loginCode} onChange={e => setLoginCode(e.target.value.replace(/\\D/g, '').slice(0, 6))} placeholder="Enter 6-digit code" required />
+                <button className="primary-btn" type="submit" disabled={busy || loginCode.length !== 6}>
+                  {busy ? 'Verifying...' : 'Verify & enter'} <ChevronRight size={18} />
+                </button>
+                <button className="text-link" type="button" onClick={() => { setCodeSent(false); setLoginCode(''); }}>Change email address</button>
+              </form>
+            )}
+          </section>
           <div className="welcome-perks">
             <span>
               <Gift size={16} /> 100 welcome points
