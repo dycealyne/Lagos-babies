@@ -1623,3 +1623,38 @@ body,.app-shell{background:var(--bg);color:#26352f}
     padding: 16px 8px 10px;
   }
 }
+
+/* Mobile login screen width fix */
+@media (max-width: 700px) {
+  .welcome-screen {
+    width: 100%;
+    max-width: 100%;
+    padding-left: 16px;
+    padding-right: 16px;
+    overflow-x: hidden;
+  }
+
+  .welcome-nav,
+  .welcome-content,
+  .auth-card {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  .auth-card {
+    box-sizing: border-box;
+  }
+
+  .auth-card .login-form {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .auth-card .login-form input,
+  .auth-card .primary-btn {
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+}
+
