@@ -41,10 +41,13 @@ export const auth = {
     const u = data.user;
     return u ? { userId: u.id, email: u.email, name: u.user_metadata?.name || u.email?.split('@')[0] } : null;
   },
-  async sendEmailCode(email: string) {
+  async sendEmailCode(email: string, mode: 'login' | 'signup' = 'login') {
     const cleanEmail = email.trim().toLowerCase();
     if (!cleanEmail) throw new Error('Enter your email address.');
-    const { error } = await supabase.auth.signInWithOtp({ email: cleanEmail });
+    const { error } = await supabase.auth.signInWithOtp({
+      email: cleanEmail,
+      options: { shouldCreateUser: mode === 'signup' },
+    });
     if (error) throw error;
   },
   async verifyEmailCode(email: string, token: string) {
