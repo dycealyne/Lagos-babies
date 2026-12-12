@@ -23,6 +23,7 @@ const mapPlayer = (p: any) => ({
   lastClaimDate: p.last_claim_date || undefined,
   profileComplete: Boolean(p.profile_complete),
   role: p.role || 'player',
+  isSuspended: Boolean(p.is_suspended),
 });
 
 const mapMessage = (m: any) => ({
