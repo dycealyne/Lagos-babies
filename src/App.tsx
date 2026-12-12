@@ -329,10 +329,10 @@ export default function App() {
       setBusy(false);
     }
   }
-  async function sendPasswordReset() {
+  async function sendPasswordReset(email = loginEmail) {
     setBusy(true);
     try {
-      await auth.sendPasswordReset(loginEmail);
+      await auth.sendPasswordReset(email);
       setNotice('Password setup link sent. Check your email and follow the link to create your password.');
     } catch (e: any) {
       setNotice(e?.message || 'Could not send the password setup link.');
@@ -819,7 +819,7 @@ export default function App() {
               <article className="settings-card password-card">
                 <div className="settings-card-icon"><Shield size={20}/></div>
                 <div className="settings-card-copy"><span className="section-kicker">PASSWORD & SECURITY</span><h3>Password & sign-in</h3><p>Use a secure email link to set or reset your account password. Your player profile and points will stay saved.</p></div>
-                <button className="settings-action" onClick={sendPasswordReset} disabled={busy}>Reset password <ChevronRight size={15}/></button>
+                <button className="settings-action" onClick={() => sendPasswordReset(user.email || '')} disabled={busy}>Reset password <ChevronRight size={15}/></button>
               </article>
               <article className="settings-card">
                 <div className="settings-card-icon"><LogOut size={20}/></div>
