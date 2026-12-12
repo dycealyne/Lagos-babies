@@ -1796,3 +1796,7 @@ body,.app-shell{background:var(--bg);color:#26352f}
   }
   .main-area { margin: 0; width: 100%; }
 }
+
+
+/* PWA install prompt */
+.install-banner{position:fixed;z-index:40;top:88px;right:22px;width:min(430px,calc(100vw - 32px));display:flex;align-items:center;gap:12px;padding:14px 14px 14px 17px;border:1px solid #75613b;border-radius:11px;background:linear-gradient(120deg,#20231e,#151918);box-shadow:0 16px 45px #0008;animation:rise .35s both}.install-banner-copy{display:grid;gap:4px;flex:1;min-width:0}.install-banner-copy b{font:600 14px 'Playfair Display';color:#f3d99b}.install-banner-copy span{font-size:10px;line-height:1.5;color:#aeb5ac}.install-action{border:0;border-radius:7px;padding:10px 13px;background:linear-gradient(110deg,#b38c47,#efd18b);color:#17150f;font-size:10px;font-weight:700;white-space:nowrap}.install-dismiss{border:0;background:transparent;color:#aeb5ac;font-size:21px;line-height:1;padding:3px}@media(max-width:700px){.install-banner{top:82px;right:12px;width:calc(100vw - 24px);gap:8px;padding:12px}.install-banner-copy span{font-size:9px}.install-action{padding:9px 10px}}
