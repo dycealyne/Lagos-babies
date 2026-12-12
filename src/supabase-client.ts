@@ -49,6 +49,17 @@ export const auth = {
     if (error) throw error;
     return data;
   },
+  async verifySignupCode(email: string, token: string) {
+    const cleanEmail = email.trim().toLowerCase();
+    const { error } = await supabase.auth.verifyOtp({ email: cleanEmail, token, type: 'signup' });
+    if (error) throw error;
+  },
+  async resendSignupCode(email: string) {
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail) throw new Error('Enter your email address first.');
+    const { error } = await supabase.auth.resend({ type: 'signup', email: cleanEmail });
+    if (error) throw error;
+  },
   async signInWithPassword(email: string, password: string) {
     const cleanEmail = email.trim().toLowerCase();
     if (!cleanEmail) throw new Error('Enter your email address.');
