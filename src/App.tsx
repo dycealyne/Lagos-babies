@@ -13,6 +13,7 @@ import {
   Home,
   LogOut,
   MapPin,
+  Menu,
   MessageCircle,
   Search,
   Send,
@@ -97,6 +98,7 @@ export default function App() {
   const [players, setPlayers] = useState<Player[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [tab, setTab] = useState('home');
+  const [menuOpen, setMenuOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
@@ -521,7 +523,9 @@ export default function App() {
   };
   return (
     <div className="app-shell">
-      <aside className="sidebar">
+      {menuOpen && <button className="sidebar-backdrop" aria-label="Close navigation menu" onClick={() => setMenuOpen(false)} />}
+      <aside className={`sidebar${menuOpen ? ' sidebar-open' : ''}`}>
+        <button className="mobile-menu-close" aria-label="Close navigation menu" onClick={() => setMenuOpen(false)}><X size={20} /></button>
         <div className="brand">
           <span className="brand-mark">LB</span>
           <span>
@@ -544,7 +548,7 @@ export default function App() {
             <button
               key={id}
               className={tab === id ? 'active' : ''}
-              onClick={() => setTab(id)}
+              onClick={() => { setTab(id); setMenuOpen(false); }}
             >
               <Icon size={18} />
               <span>{label}</span>
@@ -570,6 +574,7 @@ export default function App() {
       </aside>
       <main className="main-area">
         <header className="topbar">
+          <button className="mobile-menu-toggle" aria-label="Open navigation menu" onClick={() => setMenuOpen(true)}><Menu size={21} /></button>
           <div>
             <span className="breadcrumb">LAGOS BABIES</span>
             <span className="crumb-divider">/</span>
