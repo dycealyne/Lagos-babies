@@ -102,8 +102,10 @@ export default function App() {
   const [notice, setNotice] = useState('');
   const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');
   const [loginEmail, setLoginEmail] = useState('');
-  const [loginCode, setLoginCode] = useState('');
-  const [codeSent, setCodeSent] = useState(false);
+  const [loginPassword, setLoginPassword] = useState('');
+  const [recoveryMode, setRecoveryMode] = useState(false);
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
   const [search, setSearch] = useState('');
   const [chatText, setChatText] = useState('');
   const [profileOpen, setProfileOpen] = useState(false);
@@ -143,6 +145,15 @@ export default function App() {
     if (!response.data.player.isSuspended) await loadCommunity();
     setLoading(false);
   }
+  useEffect(() => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(event => {
+      if (event === 'PASSWORD_RECOVERY') {
+        setRecoveryMode(true);
+        setLoading(false);
+      }
+    });
+    return () => subscription.unsubscribe();
+  }, []);
   useEffect(() => {
     let active = true;
     auth
@@ -291,26 +302,65 @@ export default function App() {
   }
   async function login(e: React.FormEvent) {
     e.preventDefault();
+    if (loginPassword.length < 8) {
+      setNotice('Your password must contain at least 8 characters.');
+      return;
+    }
     setBusy(true);
     try {
-      await auth.sendEmailCode(loginEmail, authMode);
-      setCodeSent(true);
-      setNotice('A six-digit code has been sent. Check your email.');
+      if (authMode === 'signup') {
+        const result = await auth.signUpWithPassword(loginEmail, loginPassword);
+        if (result.session) {
+          const current = await auth.getUser();
+          if (current) await startSession(current);
+        } else {
+          setAuthMode('login');
+          setLoginPassword('');
+          setNotice('Account created. Check your email to confirm your address, then log in with your password.');
+        }
+      } else {
+        await auth.signInWithPassword(loginEmail, loginPassword);
+        const current = await auth.getUser();
+        if (current) await startSession(current);
+      }
     } catch (e: any) {
-      setNotice(e?.message || 'Could not send your code. Please retry.');
+      setNotice(e?.message || (authMode === 'login' ? 'Could not log in. Check your email and password.' : 'Could not create your account.'));
     } finally {
       setBusy(false);
     }
   }
-  async function verifyLoginCode(e: React.FormEvent) {
-    e.preventDefault();
+  async function sendPasswordReset() {
     setBusy(true);
     try {
-      await auth.verifyEmailCode(loginEmail, loginCode);
+      await auth.sendPasswordReset(loginEmail);
+      setNotice('Password setup link sent. Check your email and follow the link to create your password.');
+    } catch (e: any) {
+      setNotice(e?.message || 'Could not send the password setup link.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function saveNewPassword(e: React.FormEvent) {
+    e.preventDefault();
+    if (newPassword.length < 8) {
+      setNotice('Your password must contain at least 8 characters.');
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      setNotice('The passwords do not match.');
+      return;
+    }
+    setBusy(true);
+    try {
+      await auth.updatePassword(newPassword);
+      setRecoveryMode(false);
+      setNewPassword('');
+      setConfirmNewPassword('');
       const current = await auth.getUser();
       if (current) await startSession(current);
+      setNotice('Your password has been saved successfully.');
     } catch (e: any) {
-      setNotice(e?.message || 'That code could not be verified. Check it and try again.');
+      setNotice(e?.message || 'Could not update your password. Please try the email link again.');
     } finally {
       setBusy(false);
     }
@@ -350,6 +400,25 @@ export default function App() {
         </section>
       </main>
     );
+  if (recoveryMode)
+    return (
+      <main className="welcome-screen">
+        <section className="auth-card" style={{ maxWidth: 480, margin: '12vh auto' }}>
+          <div className="auth-intro">
+            <strong>Set your new password</strong>
+            <span>Choose a password of at least 8 characters for your Lagos Babies account.</span>
+          </div>
+          <form className="login-form" onSubmit={saveNewPassword}>
+            <label className="auth-label" htmlFor="new-password">NEW PASSWORD</label>
+            <input id="new-password" type="password" value={newPassword} onChange={e => setNewPassword(e.target.value)} autoComplete="new-password" minLength={8} required />
+            <label className="auth-label" htmlFor="confirm-new-password">CONFIRM PASSWORD</label>
+            <input id="confirm-new-password" type="password" value={confirmNewPassword} onChange={e => setConfirmNewPassword(e.target.value)} autoComplete="new-password" minLength={8} required />
+            <button className="primary-btn" type="submit" disabled={busy}>{busy ? 'Saving password...' : 'Save password'} <ChevronRight size={18} /></button>
+          </form>
+          {notice && <p>{notice}</p>}
+        </section>
+      </main>
+    );
   if (!user || !player)
     return (
       <main className="welcome-screen">
@@ -382,39 +451,27 @@ export default function App() {
           </p>
           <section className="auth-card" aria-label="Account access">
             <div className="auth-tabs" role="tablist" aria-label="Choose account action">
-              <button type="button" role="tab" aria-selected={authMode === 'login'} className={authMode === 'login' ? 'active' : ''} onClick={() => { setAuthMode('login'); setCodeSent(false); setLoginCode(''); }}>
+              <button type="button" role="tab" aria-selected={authMode === 'login'} className={authMode === 'login' ? 'active' : ''} onClick={() => { setAuthMode('login'); setLoginPassword(''); }}>
                 Log In
               </button>
-              <button type="button" role="tab" aria-selected={authMode === 'signup'} className={authMode === 'signup' ? 'active' : ''} onClick={() => { setAuthMode('signup'); setCodeSent(false); setLoginCode(''); }}>
+              <button type="button" role="tab" aria-selected={authMode === 'signup'} className={authMode === 'signup' ? 'active' : ''} onClick={() => { setAuthMode('signup'); setLoginPassword(''); }}>
                 Sign Up
               </button>
             </div>
-            {!codeSent ? (
-              <form className="login-form" onSubmit={login}>
-                <div className="auth-intro">
-                  <strong>{authMode === 'login' ? 'Welcome back' : 'Join Lagos Babies'}</strong>
-                  <span>{authMode === 'login' ? 'Log in to continue to your community.' : 'Create your player account with your email.'}</span>
-                </div>
-                <label className="auth-label" htmlFor="auth-email">EMAIL ADDRESS</label>
-                <input id="auth-email" type="email" value={loginEmail} onChange={e => setLoginEmail(e.target.value)} placeholder="Enter your email address" autoComplete="email" required />
-                <button className="primary-btn" type="submit" disabled={busy}>
-                  {busy ? 'Sending code...' : authMode === 'login' ? 'Continue to log in' : 'Create account'} <ChevronRight size={18} />
-                </button>
-              </form>
-            ) : (
-              <form className="login-form" onSubmit={verifyLoginCode}>
-                <div className="auth-intro">
-                  <strong>Check your email</strong>
-                  <span>Enter the six-digit code sent to {loginEmail}. You can read it on another device and enter it here.</span>
-                </div>
-                <label className="auth-label" htmlFor="auth-code">VERIFICATION CODE</label>
-                <input id="auth-code" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} pattern="[0-9]{6}" value={loginCode} onChange={e => setLoginCode(e.target.value.replace(/\\D/g, '').slice(0, 6))} placeholder="Enter 6-digit code" required />
-                <button className="primary-btn" type="submit" disabled={busy || loginCode.length !== 6}>
-                  {busy ? 'Verifying...' : 'Verify & enter'} <ChevronRight size={18} />
-                </button>
-                <button className="text-link" type="button" onClick={() => { setCodeSent(false); setLoginCode(''); }}>Change email address</button>
-              </form>
-            )}
+            <form className="login-form" onSubmit={login}>
+              <div className="auth-intro">
+                <strong>{authMode === 'login' ? 'Welcome back' : 'Join Lagos Babies'}</strong>
+                <span>{authMode === 'login' ? 'Log in with your email and password.' : 'Create your player account with an email and password.'}</span>
+              </div>
+              <label className="auth-label" htmlFor="auth-email">EMAIL ADDRESS</label>
+              <input id="auth-email" type="email" value={loginEmail} onChange={e => setLoginEmail(e.target.value)} placeholder="Enter your email address" autoComplete="email" required />
+              <label className="auth-label" htmlFor="auth-password">PASSWORD</label>
+              <input id="auth-password" type="password" value={loginPassword} onChange={e => setLoginPassword(e.target.value)} placeholder="At least 8 characters" autoComplete={authMode === 'login' ? 'current-password' : 'new-password'} minLength={8} required />
+              <button className="primary-btn" type="submit" disabled={busy}>
+                {busy ? 'Please wait...' : authMode === 'login' ? 'Log in' : 'Create account'} <ChevronRight size={18} />
+              </button>
+              {authMode === 'login' && <button className="text-link" type="button" disabled={busy} onClick={sendPasswordReset}>Forgot password? Set or reset it by email</button>}
+            </form>
           </section>
           <div className="welcome-perks">
             <span>
@@ -761,8 +818,8 @@ export default function App() {
               </article>
               <article className="settings-card password-card">
                 <div className="settings-card-icon"><Shield size={20}/></div>
-                <div className="settings-card-copy"><span className="section-kicker">PASSWORD & SECURITY</span><h3>Email sign-in link</h3><p>This app currently uses secure email sign-in links, not a stored password. There is no password to change in Lagos Babies. Use your email sign-in link whenever you need to access your account.</p></div>
-                <span className="settings-status">EMAIL LINK</span>
+                <div className="settings-card-copy"><span className="section-kicker">PASSWORD & SECURITY</span><h3>Password & sign-in</h3><p>Use a secure email link to set or reset your account password. Your player profile and points will stay saved.</p></div>
+                <button className="settings-action" onClick={sendPasswordReset} disabled={busy}>Reset password <ChevronRight size={15}/></button>
               </article>
               <article className="settings-card">
                 <div className="settings-card-icon"><LogOut size={20}/></div>
