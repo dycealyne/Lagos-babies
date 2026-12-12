@@ -107,6 +107,8 @@ function initials(name = 'LB') {
 
 export default function App() {
   const [user, setUser] = useState<any>(null);
+  const [installPrompt, setInstallPrompt] = useState<any>(null);
+  const [installBannerVisible, setInstallBannerVisible] = useState(false);
   const [player, setPlayer] = useState<Player | null>(null);
   const [players, setPlayers] = useState<Player[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -132,6 +134,33 @@ export default function App() {
   const [avatarData, setAvatarData] = useState('');
   const socketRef = useRef<any>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const handleInstallPrompt = (event: Event) => {
+      event.preventDefault();
+      setInstallPrompt(event);
+      setInstallBannerVisible(true);
+    };
+    const handleInstalled = () => {
+      setInstallPrompt(null);
+      setInstallBannerVisible(false);
+      setNotice('Lagos Babies has been installed successfully.');
+    };
+    window.addEventListener('beforeinstallprompt', handleInstallPrompt);
+    window.addEventListener('appinstalled', handleInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', handleInstallPrompt);
+      window.removeEventListener('appinstalled', handleInstalled);
+    };
+  }, []);
+
+  async function installApp() {
+    if (!installPrompt) return;
+    installPrompt.prompt();
+    const choice = await installPrompt.userChoice;
+    if (choice?.outcome === 'accepted') setInstallBannerVisible(false);
+    setInstallPrompt(null);
+  }
 
   useEffect(() => {
     if (!notice) return;
@@ -604,6 +633,13 @@ export default function App() {
   };
   return (
     <div className="app-shell">
+      {installBannerVisible && installPrompt && (
+        <div className="install-banner">
+          <div className="install-banner-copy"><b>Install Lagos Babies</b><span>Add the community to your home screen for quick access.</span></div>
+          <button className="install-action" onClick={installApp}>Install app</button>
+          <button className="install-dismiss" aria-label="Dismiss install prompt" onClick={() => setInstallBannerVisible(false)}>×</button>
+        </div>
+      )}
       {menuOpen && <button className="sidebar-backdrop" aria-label="Close navigation menu" onClick={() => setMenuOpen(false)} />}
       <aside className={`sidebar${menuOpen ? ' sidebar-open' : ''}`}>
         <button className="mobile-menu-close" aria-label="Close navigation menu" onClick={() => setMenuOpen(false)}><X size={20} /></button>
