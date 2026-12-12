@@ -1658,3 +1658,40 @@ body,.app-shell{background:var(--bg);color:#26352f}
   }
 }
 
+
+
+/* Events page */
+.events-page .event-editor{background:#fffefa;border:1px solid #e4e0d5;border-radius:12px;padding:22px;margin:0 0 22px;box-shadow:0 8px 25px #27382e08}
+.event-editor-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:16px}
+.event-editor-heading h2{font:600 23px 'Playfair Display';color:#293d34;margin:7px 0 0}
+.event-editor label{display:grid;gap:7px;margin:13px 0;color:#748077;font:9px 'Space Mono';letter-spacing:.08em}
+.event-editor input,.event-editor textarea,.event-editor select{width:100%;box-sizing:border-box;border:1px solid #e0ded4;border-radius:7px;background:#faf9f4;color:#293c33;padding:11px;font:12px 'DM Sans';outline:none}
+.event-editor input{min-height:42px}.event-editor textarea{resize:vertical;line-height:1.6}
+.event-editor input:focus,.event-editor textarea:focus,.event-editor select:focus{border-color:#a77b35}
+.event-help{font:10px 'DM Sans';letter-spacing:0;color:#8a938a}
+.event-form-grid{display:grid;grid-template-columns:1fr 1fr;gap:13px}
+.event-upload-row{display:flex;flex-wrap:wrap;gap:9px;margin:14px 0}
+.event-upload-button,.event-icon-button{display:inline-flex;align-items:center;gap:8px;border:1px solid #d9d0bb;background:#f8f5ec;color:#84642f;border-radius:7px;padding:10px 12px;font-size:10px;max-width:100%;overflow-wrap:anywhere}
+.event-save-button{width:100%;justify-content:center;min-height:44px}
+.event-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.event-card{overflow:hidden;border:1px solid #e4e0d5;border-radius:12px;background:#fffefa;box-shadow:0 8px 25px #27382e08;min-width:0}
+.event-cover,.event-cover-placeholder{width:100%;height:205px;object-fit:cover;display:grid;place-items:center}
+.event-cover-placeholder{background:linear-gradient(135deg,#f3ead6,#edf3e9);color:#a47b3c;gap:8px;font:9px 'Space Mono';letter-spacing:.12em}
+.event-card-body{padding:17px}
+.event-meta{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;color:#879087;font-size:10px}
+.event-published,.event-draft{font:8px 'Space Mono';letter-spacing:.08em;padding:5px 8px;border-radius:20px;background:#edf6ed;color:#43845e}
+.event-draft{background:#f4f0e5;color:#98713a}
+.event-card h2{font:600 23px 'Playfair Display';color:#293d34;margin:13px 0 7px}
+.event-venue{font-size:11px;color:#977139;margin:0 0 8px}
+.event-description{font-size:12px;line-height:1.7;color:#718077;white-space:pre-wrap}
+.event-gallery{display:flex;gap:8px;overflow-x:auto;margin:13px 0}
+.event-gallery img{width:78px;height:68px;object-fit:cover;border-radius:6px}
+.event-links,.event-admin-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.event-links a,.event-admin-actions button{display:inline-flex;align-items:center;gap:6px;text-decoration:none;border:1px solid #d9d0bb;background:#f8f5ec;color:#84642f;border-radius:7px;padding:9px 11px;font-size:10px}
+.event-admin-actions{padding-top:12px;border-top:1px solid #ece8df}
+.event-admin-actions button{cursor:pointer}.event-admin-actions .event-delete{color:#a45448;border-color:#ead8d2;background:#fff8f5}
+.event-empty{min-height:190px;display:grid;place-content:center;justify-items:center;gap:10px;border:1px dashed #d9d5c9;border-radius:12px;color:#7d887f;text-align:center;padding:20px}
+.event-empty b{color:#304238;font:600 19px 'Playfair Display'}.event-empty span{font-size:11px}
+.event-notice{position:fixed;z-index:25;bottom:22px;right:22px;max-width:min(420px,calc(100vw - 40px));display:flex;align-items:center;gap:15px;background:#fffefa;border:1px solid #d9d0bb;border-radius:8px;padding:12px 15px;color:#3d4d43;font-size:11px;box-shadow:0 10px 40px #26372e20}
+.event-notice button{border:0;background:none;color:#78857b}
+@media(max-width:700px){.event-grid{grid-template-columns:1fr}.event-form-grid{grid-template-columns:1fr}.events-page .event-editor{padding:16px}.event-cover,.event-cover-placeholder{height:175px}.event-editor-heading{align-items:flex-start;flex-direction:column}}
