@@ -101,7 +101,6 @@ function medalFor(points: number) {
     nextName: medals[nextIndex].name + nextSuffix,
   };
 }
-}
 function initials(name = 'LB') {
   return String(name || 'LB').slice(0, 2).toUpperCase();
 }
