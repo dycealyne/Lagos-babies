@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { auth, api, ws } from './supabase-client';
+import EventsPage from './EventsPage';
 import {
   Activity,
   Award,
@@ -34,6 +35,7 @@ type Player = {
   createdAt: number;
   lastClaimDate?: string;
   profileComplete?: boolean;
+  role?: 'player' | 'admin' | 'owner';
 };
 type ChatMessage = {
   id: string;
@@ -399,6 +401,7 @@ export default function App() {
         <nav className="side-nav">
           {[
             ['home', 'Home', Home],
+            ['events', 'Events', Activity],
             ['chat', 'Community chat', MessageCircle],
             ['players', 'All players', Users],
             ['ranks', 'Leaderboard', Trophy],
@@ -440,7 +443,9 @@ export default function App() {
             <span className="crumb-current">
               {tab === 'home'
                 ? 'Dashboard'
-                : tab === 'chat'
+                : tab === 'events'
+                  ? 'Events'
+                  : tab === 'chat'
                   ? 'Community chat'
                   : tab === 'players'
                     ? 'Player directory'
@@ -599,6 +604,9 @@ export default function App() {
                   .slice(0, 4)}
               />
             </>
+          )}
+          {tab === 'events' && (
+            <EventsPage role={player.role || 'player'} />
           )}
           {tab === 'appreciation' && (
             <section className="tribute-page">
