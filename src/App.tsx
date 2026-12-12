@@ -84,6 +84,12 @@ export default function App() {
   const socketRef = useRef<any>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
+  useEffect(() => {
+    if (!notice) return;
+    const timeout = window.setTimeout(() => setNotice(''), 5000);
+    return () => window.clearTimeout(timeout);
+  }, [notice]);
+
   async function loadCommunity() {
     const [p, c] = await Promise.all([
       api.get('/api/players'),
