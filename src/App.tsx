@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { auth, api, ws } from './supabase-client';
+import { auth, api, ws, supabase } from './supabase-client';
 import EventsPage from './EventsPage';
 import {
   Activity,
@@ -170,6 +170,20 @@ export default function App() {
   const filteredPlayers = players
     .filter(p => p.username.toLowerCase().includes(search.toLowerCase()))
     .sort((a, b) => b.points - a.points);
+  async function changeAdminRole(target: Player, makeAdmin: boolean) {
+    if (player?.role !== 'owner') return;
+    const action = makeAdmin ? 'appoint this player as an admin' : 'remove this admin';
+    if (!window.confirm('Are you sure you want to ' + action + '?')) return;
+    setBusy(true);
+    try {
+      const { error } = await supabase.rpc('set_player_admin', { target_player_id: target.id, make_admin: makeAdmin });
+      if (error) throw error;
+      await loadCommunity();
+      setNotice(makeAdmin ? target.username + ' is now an admin.' : target.username + ' is no longer an admin.');
+    } catch (e: any) {
+      setNotice(e?.message || 'Could not update this player role. Please try again.');
+    } finally { setBusy(false); }
+  }
   async function saveProfile() {
     if (!username.trim() || !gender || !location.trim()) {
       setNotice('Please complete your username, gender and location.');
@@ -413,6 +427,7 @@ export default function App() {
             ['ranks', 'Leaderboard', Trophy],
             ['appreciation', 'Appreciation', Heart],
             ['settings', 'Settings', Settings],
+            ...(player.role === 'owner' ? [['admins', 'Admin management', Shield]] : []),
           ].map(([id, label, Icon]: any) => (
             <button
               key={id}
@@ -459,7 +474,9 @@ export default function App() {
                       ? 'Leaderboard'
                       : tab === 'appreciation'
                         ? 'Appreciation'
-                        : 'Settings'}
+                        : tab === 'admins'
+                          ? 'Admin management'
+                          : 'Settings'}
             </span>
           </div>
           <div className="top-actions">
@@ -643,6 +660,22 @@ export default function App() {
                 </article>
               </div>
               <div className="tribute-footer">TO THE PEOPLE WHO MAKE COMMUNITY MEAN SOMETHING <span>— THANK YOU.</span></div>
+            </section>
+          )}
+          {tab === 'admins' && player.role === 'owner' && (
+            <section className="admin-page">
+              <div className="directory-heading"><div><span className="section-kicker">OWNER CONTROL CENTRE</span><h1>Admin <em>management</em></h1><p>Appoint trusted players and manage who can administer Lagos Babies.</p></div><div className="directory-count"><Shield size={18}/><b>{players.filter(p => p.role === 'admin').length}</b><span>ADMINS</span></div></div>
+              <div className="admin-owner-note"><Crown size={18}/><div><b>Owner account</b><span>Your owner access cannot be changed from this page.</span></div></div>
+              <div className="admin-player-list">
+                {players.map(p => (
+                  <article className="admin-player-row" key={p.id}>
+                    <div className="avatar admin-avatar">{p.avatarUrl ? <img src={p.avatarUrl}/> : initials(p.username)}</div>
+                    <div className="admin-player-info"><b>{p.username}</b><small>{p.location || 'Location not set'}</small></div>
+                    <span className={'admin-role ' + (p.role || 'player')}>{p.role || 'player'}</span>
+                    {p.role !== 'owner' && <button className={p.role === 'admin' ? 'admin-remove' : 'admin-promote'} disabled={busy} onClick={() => changeAdminRole(p, p.role !== 'admin')}>{p.role === 'admin' ? 'Remove admin' : 'Make admin'}</button>}
+                  </article>
+                ))}
+              </div>
             </section>
           )}
           {tab === 'settings' && (
