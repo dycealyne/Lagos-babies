@@ -47,16 +47,45 @@ type ChatMessage = {
   createdAt: number;
 };
 const medals = [
-  { name: 'Bronze', min: 0, color: '#bd8054', next: 'Silver' },
-  { name: 'Silver', min: 50, color: '#c5ced8', next: 'Gold' },
-  { name: 'Gold', min: 100, color: '#f4c95d', next: 'Platinum' },
-  { name: 'Platinum', min: 200, color: '#8dd8e8', next: 'Diamond' },
-  { name: 'Diamond', min: 350, color: '#9b8cff', next: 'Elite' },
-  { name: 'Elite', min: 550, color: '#ff7bc5', next: 'Legend' },
-  { name: 'Legend', min: 800, color: '#ff9c53', next: 'Legend' },
+  { name: 'Bronze', min: 0, color: '#bd8054' },
+  { name: 'Silver', min: 50, color: '#c5ced8' },
+  { name: 'Gold', min: 100, color: '#f4c95d' },
+  { name: 'Platinum', min: 200, color: '#8dd8e8' },
+  { name: 'Diamond', min: 350, color: '#9b8cff' },
+  { name: 'Elite', min: 550, color: '#ff7bc5' },
+  { name: 'Legend', min: 1000, color: '#ff9c53' },
 ];
+function toRoman(value: number) {
+  const numerals: [number, string][] = [
+    [1000, 'M'], [900, 'CM'], [500, 'D'], [400, 'CD'],
+    [100, 'C'], [90, 'XC'], [50, 'L'], [40, 'XL'],
+    [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I'],
+  ];
+  let number = value;
+  let result = '';
+  for (const [amount, numeral] of numerals) {
+    while (number >= amount) {
+      result += numeral;
+      number -= amount;
+    }
+  }
+  return result;
+}
 function medalFor(points: number) {
-  return [...medals].reverse().find(m => points >= m.min) || medals[0];
+  const safePoints = Math.max(0, points);
+  const series = Math.max(0, Math.ceil(safePoints / 1000) - 1);
+  const seriesStart = series * 1000;
+  const seriesPoints = safePoints - seriesStart;
+  const base = [...medals].reverse().find(m => seriesPoints >= m.min) || medals[0];
+  const next = medals[medals.indexOf(base) + 1];
+  const suffix = series > 0 ? ' ' + toRoman(series + 1) : '';
+  return {
+    ...base,
+    name: base.name + suffix,
+    min: seriesStart + base.min,
+    nextMin: next ? seriesStart + next.min : seriesStart + 1001,
+    nextName: next ? next.name + suffix : 'Bronze ' + toRoman(series + 2),
+  };
 }
 function initials(name = 'LB') {
   return String(name || 'LB').slice(0, 2).toUpperCase();
@@ -167,7 +196,6 @@ export default function App() {
     };
   }, [user?.userId, player?.isSuspended]);
   const medal = useMemo(() => medalFor(player?.points || 0), [player?.points]);
-  const nextMedal = medals[medals.indexOf(medal) + 1];
   const filteredPlayers = players
     .filter(p => p.username.toLowerCase().includes(search.toLowerCase()))
     .sort((a, b) => b.points - a.points);
@@ -589,19 +617,15 @@ export default function App() {
                   <div className="medal-line">
                     <span
                       style={{
-                        width: `${nextMedal ? Math.min(100, ((player.points - medal.min) / (nextMedal.min - medal.min)) * 100) : 100}%`,
+                        width: `${Math.min(100, ((player.points - medal.min) / (medal.nextMin - medal.min)) * 100)}%`,
                         background: medal.color,
                       }}
                     />
                   </div>
                   <div className="stat-bottom">
                     <span>
-                      {nextMedal
-                        ? nextMedal.min -
-                          player.points +
-                          ' TO ' +
-                          nextMedal.name.toUpperCase()
-                        : 'TOP TIER REACHED'}
+                      {medal.nextMin - player.points +
+                        ' TO ' + medal.nextName.toUpperCase()}
                     </span>
                   </div>
                 </article>
