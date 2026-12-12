@@ -48,13 +48,13 @@ type ChatMessage = {
   createdAt: number;
 };
 const medals = [
-  { name: 'Bronze', min: 0, color: '#bd8054' },
-  { name: 'Silver', min: 50, color: '#c5ced8' },
-  { name: 'Gold', min: 100, color: '#f4c95d' },
-  { name: 'Platinum', min: 200, color: '#8dd8e8' },
-  { name: 'Diamond', min: 350, color: '#9b8cff' },
-  { name: 'Elite', min: 550, color: '#ff7bc5' },
-  { name: 'Legend', min: 1000, color: '#ff9c53' },
+  { name: 'Bronze', color: '#bd8054' },
+  { name: 'Silver', color: '#c5ced8' },
+  { name: 'Gold', color: '#f4c95d' },
+  { name: 'Platinum', color: '#8dd8e8' },
+  { name: 'Diamond', color: '#9b8cff' },
+  { name: 'Elite', color: '#ff7bc5' },
+  { name: 'Legend', color: '#ff9c53' },
 ];
 function toRoman(value: number) {
   const numerals: [number, string][] = [
@@ -74,19 +74,33 @@ function toRoman(value: number) {
 }
 function medalFor(points: number) {
   const safePoints = Math.max(0, points);
-  const series = Math.max(0, Math.ceil(safePoints / 1000) - 1);
-  const seriesStart = series * 1000;
-  const seriesPoints = safePoints - seriesStart;
-  const base = [...medals].reverse().find(m => seriesPoints >= m.min) || medals[0];
-  const next = medals[medals.indexOf(base) + 1];
-  const suffix = series > 0 ? ' ' + toRoman(series + 1) : '';
+  let rankIndex = 0;
+  let rankMin = 0;
+  let nextPromotionCost = 50;
+
+  // Each promotion costs 20 points more than the previous promotion.
+  while (safePoints >= rankMin + nextPromotionCost) {
+    rankMin += nextPromotionCost;
+    rankIndex += 1;
+    nextPromotionCost += 20;
+  }
+
+  const medalIndex = rankIndex % medals.length;
+  const series = Math.floor(rankIndex / medals.length) + 1;
+  const base = medals[medalIndex];
+  const nextIndex = (medalIndex + 1) % medals.length;
+  const nextSeries = series + (nextIndex === 0 ? 1 : 0);
+  const suffix = ' ' + toRoman(series);
+  const nextSuffix = ' ' + toRoman(nextSeries);
+
   return {
     ...base,
     name: base.name + suffix,
-    min: seriesStart + base.min,
-    nextMin: next ? seriesStart + next.min : seriesStart + 1001,
-    nextName: next ? next.name + suffix : 'Bronze ' + toRoman(series + 2),
+    min: rankMin,
+    nextMin: rankMin + nextPromotionCost,
+    nextName: medals[nextIndex].name + nextSuffix,
   };
+}
 }
 function initials(name = 'LB') {
   return String(name || 'LB').slice(0, 2).toUpperCase();
