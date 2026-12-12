@@ -36,6 +36,7 @@ type Player = {
   lastClaimDate?: string;
   profileComplete?: boolean;
   role?: 'player' | 'admin' | 'owner';
+  isSuspended?: boolean;
 };
 type ChatMessage = {
   id: string;
@@ -110,7 +111,7 @@ export default function App() {
     );
     setGender(response.data.player.profileComplete ? (response.data.player.gender || '') : '');
     setLocation(response.data.player.location || '');
-    await loadCommunity();
+    if (!response.data.player.isSuspended) await loadCommunity();
     setLoading(false);
   }
   useEffect(() => {
@@ -130,7 +131,7 @@ export default function App() {
     };
   }, []);
   useEffect(() => {
-    if (!user) return;
+    if (!user || player?.isSuspended) return;
     const conn = ws.connect();
     socketRef.current = conn;
     conn.onMessage((message: any) => {
@@ -164,12 +165,25 @@ export default function App() {
       conn.disconnect();
       socketRef.current = null;
     };
-  }, [user?.userId]);
+  }, [user?.userId, player?.isSuspended]);
   const medal = useMemo(() => medalFor(player?.points || 0), [player?.points]);
   const nextMedal = medals[medals.indexOf(medal) + 1];
   const filteredPlayers = players
     .filter(p => p.username.toLowerCase().includes(search.toLowerCase()))
     .sort((a, b) => b.points - a.points);
+  async function changePlayerSuspension(target: Player, suspend: boolean) {
+    if (!player || !['admin', 'owner'].includes(player.role || '')) return;
+    const action = suspend ? 'suspend' : 'restore access for';
+    if (!window.confirm('Are you sure you want to ' + action + ' ' + target.username + '?')) return;
+    setBusy(true);
+    try {
+      const { error } = await supabase.rpc('set_player_suspension', { target_player_id: target.id, suspend });
+      if (error) throw error;
+      await loadCommunity();
+      setNotice(suspend ? target.username + ' has been suspended.' : target.username + ' has been restored.');
+    } catch (e: any) { setNotice(e?.message || 'Could not update this account.'); }
+    finally { setBusy(false); }
+  }
   async function changeAdminRole(target: Player, makeAdmin: boolean) {
     if (player?.role !== 'owner') return;
     const action = makeAdmin ? 'appoint this player as an admin' : 'remove this admin';
@@ -295,6 +309,18 @@ export default function App() {
         <div className="loader"></div>
         <p>Entering Lagos Babies...</p>
       </div>
+    );
+  if (user && player?.isSuspended)
+    return (
+      <main className="welcome-screen">
+        <section className="auth-card" style={{ maxWidth: 520, margin: '12vh auto', textAlign: 'center' }}>
+          <div className="brand-mark" style={{ margin: '0 auto 24px' }}>LB</div>
+          <h1>Account <em>Suspended</em></h1>
+          <p>Your Lagos Babies account is temporarily suspended. You can sign in, but access to all community features is paused until an administrator restores your account.</p>
+          <p>Please contact the Lagos Babies team if you need help.</p>
+          <button className="primary-btn" onClick={logout}>Log out</button>
+        </section>
+      </main>
     );
   if (!user || !player)
     return (
@@ -427,6 +453,7 @@ export default function App() {
             ['ranks', 'Leaderboard', Trophy],
             ['appreciation', 'Appreciation', Heart],
             ['settings', 'Settings', Settings],
+            ...(['admin', 'owner'].includes(player.role || '') ? [['management', 'Player management', Users]] : []),
             ...(player.role === 'owner' ? [['admins', 'Admin management', Shield]] : []),
           ].map(([id, label, Icon]: any) => (
             <button
@@ -660,6 +687,23 @@ export default function App() {
                 </article>
               </div>
               <div className="tribute-footer">TO THE PEOPLE WHO MAKE COMMUNITY MEAN SOMETHING <span>— THANK YOU.</span></div>
+            </section>
+          )}
+          {tab === 'management' && ['admin', 'owner'].includes(player.role || '') && (
+            <section className="admin-page">
+              <div className="directory-heading"><div><span className="section-kicker">ACCOUNT CONTROL</span><h1>Player <em>management</em></h1><p>Find registered players and suspend or restore access.</p></div><div className="directory-count"><Users size={18}/><b>{players.length}</b><span>ACCOUNTS</span></div></div>
+              <div className="search-bar"><Search size={18}/><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search by username..."/></div>
+              <div className="admin-player-list">
+                {players.filter(p => p.username.toLowerCase().includes(search.toLowerCase())).map(p => (
+                  <article className="admin-player-row" key={p.id}>
+                    <div className="avatar admin-avatar">{p.avatarUrl ? <img src={p.avatarUrl}/> : initials(p.username)}</div>
+                    <div className="admin-player-info"><b>{p.username}</b><small>{p.location || 'Location not set'}</small></div>
+                    <span className={'admin-role ' + (p.role || 'player')}>{p.role || 'player'}</span>
+                    <span className={'admin-role ' + (p.isSuspended ? 'suspended' : 'active')}>{p.isSuspended ? 'Suspended' : 'Active'}</span>
+                    {p.role !== 'owner' && (p.role === 'player' || player.role === 'owner') && <button className={p.isSuspended ? 'admin-promote' : 'admin-remove'} disabled={busy || p.id === player.id} onClick={() => changePlayerSuspension(p, !p.isSuspended)}>{p.isSuspended ? 'Restore access' : 'Suspend'}</button>}
+                  </article>
+                ))}
+              </div>
             </section>
           )}
           {tab === 'admins' && player.role === 'owner' && (
