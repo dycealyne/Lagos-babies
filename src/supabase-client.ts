@@ -42,21 +42,29 @@ export const auth = {
     const u = data.user;
     return u ? { userId: u.id, email: u.email, name: u.user_metadata?.name || u.email?.split('@')[0] } : null;
   },
-  async sendEmailCode(email: string, mode: 'login' | 'signup' = 'login') {
+  async signUpWithPassword(email: string, password: string) {
     const cleanEmail = email.trim().toLowerCase();
     if (!cleanEmail) throw new Error('Enter your email address.');
-    const { error } = await supabase.auth.signInWithOtp({
-      email: cleanEmail,
-      options: { shouldCreateUser: mode === 'signup' },
+    const { data, error } = await supabase.auth.signUp({ email: cleanEmail, password });
+    if (error) throw error;
+    return data;
+  },
+  async signInWithPassword(email: string, password: string) {
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail) throw new Error('Enter your email address.');
+    const { error } = await supabase.auth.signInWithPassword({ email: cleanEmail, password });
+    if (error) throw error;
+  },
+  async sendPasswordReset(email: string) {
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail) throw new Error('Enter your email address first.');
+    const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
+      redirectTo: window.location.origin,
     });
     if (error) throw error;
   },
-  async verifyEmailCode(email: string, token: string) {
-    const { error } = await supabase.auth.verifyOtp({
-      email: email.trim().toLowerCase(),
-      token: token.trim(),
-      type: 'email',
-    });
+  async updatePassword(password: string) {
+    const { error } = await supabase.auth.updateUser({ password });
     if (error) throw error;
   },
   async signOut() {
