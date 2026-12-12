@@ -118,6 +118,8 @@ export default function App() {
   const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
+  const [verificationMode, setVerificationMode] = useState(false);
+  const [verificationCode, setVerificationCode] = useState('');
   const [recoveryMode, setRecoveryMode] = useState(false);
   const [newPassword, setNewPassword] = useState('');
   const [confirmNewPassword, setConfirmNewPassword] = useState('');
@@ -329,9 +331,9 @@ export default function App() {
           const current = await auth.getUser();
           if (current) await startSession(current);
         } else {
-          setAuthMode('login');
-          setLoginPassword('');
-          setNotice('Account created. Check your email to confirm your address, then log in with your password.');
+          setVerificationMode(true);
+          setVerificationCode('');
+          setNotice('Enter the six-digit confirmation code sent to your email.');
         }
       } else {
         await auth.signInWithPassword(loginEmail, loginPassword);
@@ -340,6 +342,41 @@ export default function App() {
       }
     } catch (e: any) {
       setNotice(e?.message || (authMode === 'login' ? 'Could not log in. Check your email and password.' : 'Could not create your account.'));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function verifySignupCode(e: React.FormEvent) {
+    e.preventDefault();
+    if (!/^\\d{6}$/.test(verificationCode.trim())) {
+      setNotice('Enter the six-digit code from your email.');
+      return;
+    }
+    setBusy(true);
+    try {
+      await auth.verifySignupCode(loginEmail, verificationCode.trim());
+      setVerificationMode(false);
+      setVerificationCode('');
+      setLoginPassword('');
+      const current = await auth.getUser();
+      if (current) await startSession(current);
+      else {
+        setAuthMode('login');
+        setNotice('Email confirmed. You can now log in with your password.');
+      }
+    } catch (e: any) {
+      setNotice(e?.message || 'That code could not be verified. Check it and try again.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function resendSignupCode() {
+    setBusy(true);
+    try {
+      await auth.resendSignupCode(loginEmail);
+      setNotice('A new confirmation code has been sent to your email.');
+    } catch (e: any) {
+      setNotice(e?.message || 'Could not resend the confirmation code. Please try again.');
     } finally {
       setBusy(false);
     }
@@ -412,6 +449,37 @@ export default function App() {
           <p>Your Lagos Babies account is temporarily suspended. You can sign in, but access to all community features is paused until an administrator restores your account.</p>
           <p>Please contact the Lagos Babies team if you need help.</p>
           <button className="primary-btn" onClick={logout}>Log out</button>
+        </section>
+      </main>
+    );
+  if (verificationMode)
+    return (
+      <main className="welcome-screen">
+        <section className="auth-card" style={{ maxWidth: 480, margin: '12vh auto' }}>
+          <div className="auth-intro">
+            <strong>Verify your email</strong>
+            <span>Enter the six-digit code sent to {loginEmail} to activate your Lagos Babies account.</span>
+          </div>
+          <form className="login-form" onSubmit={verifySignupCode}>
+            <label className="auth-label" htmlFor="signup-verification-code">EMAIL VERIFICATION CODE</label>
+            <input
+              id="signup-verification-code"
+              type="text"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              value={verificationCode}
+              onChange={e => setVerificationCode(e.target.value.replace(/\\D/g, '').slice(0, 6))}
+              placeholder="Enter 6-digit code"
+              required
+            />
+            <button className="primary-btn" type="submit" disabled={busy || verificationCode.length !== 6}>
+              {busy ? 'Verifying...' : 'Verify email'} <ChevronRight size={18} />
+            </button>
+          </form>
+          <button className="text-link" type="button" disabled={busy} onClick={resendSignupCode}>Resend code</button>
+          <button className="text-link" type="button" disabled={busy} onClick={() => { setVerificationMode(false); setAuthMode('signup'); setVerificationCode(''); }}>Back to sign up</button>
+          {notice && <p>{notice}</p>}
         </section>
       </main>
     );
