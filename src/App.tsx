@@ -19,6 +19,7 @@ import {
   Send,
   Settings,
   Heart,
+  UserRound,
   Shield,
   Sparkles,
   Trophy,
@@ -658,14 +659,15 @@ export default function App() {
             ['players', 'All players', Users],
             ['ranks', 'Leaderboard', Trophy],
             ['appreciation', 'Appreciation', Heart],
+            ['profile', 'My profile', UserRound],
             ['settings', 'Settings', Settings],
             ...(['admin', 'owner'].includes(player.role || '') ? [['management', 'Player management', Users]] : []),
             ...(player.role === 'owner' ? [['admins', 'Admin management', Shield]] : []),
           ].map(([id, label, Icon]: any) => (
             <button
               key={id}
-              className={tab === id ? 'active' : ''}
-              onClick={() => { setTab(id); setMenuOpen(false); }}
+              className={tab === id || (id === 'profile' && profileOpen) ? 'active' : ''}
+              onClick={() => { if (id === 'profile') setProfileOpen(true); else setTab(id); setMenuOpen(false); }}
             >
               <Icon size={18} />
               <span>{label}</span>
