@@ -470,7 +470,7 @@ export default function App() {
               <button className="primary-btn" type="submit" disabled={busy}>
                 {busy ? 'Please wait...' : authMode === 'login' ? 'Log in' : 'Create account'} <ChevronRight size={18} />
               </button>
-              {authMode === 'login' && <button className="text-link" type="button" disabled={busy} onClick={sendPasswordReset}>Forgot password? Set or reset it by email</button>}
+              {authMode === 'login' && <button className="text-link" type="button" disabled={busy} onClick={() => sendPasswordReset()}>Forgot password? Set or reset it by email</button>}
             </form>
           </section>
           <div className="welcome-perks">
