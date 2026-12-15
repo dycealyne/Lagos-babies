@@ -1829,3 +1829,13 @@ body,.app-shell{background:var(--bg);color:#26352f}
 .ms-disconnect{display:flex;align-items:center;justify-content:space-between;gap:12px}.ms-disconnect div{display:grid;gap:4px}.ms-disconnect b{color:#eee8d8;font-size:13px}.ms-disconnect small{color:#9ca79f;font-size:11px}
 .ms-notice{display:flex;align-items:flex-start;gap:9px;padding:12px 14px;margin:14px 0;border:1px solid #64bd8c55;border-radius:9px;background:#64bd8c0d;color:#bfe8cb;font-size:12px;line-height:1.5}.ms-notice span{display:flex;flex:0 0 auto}.ms-notice.error{border-color:#e17d7d66;background:#e17d7d0c;color:#f0b6b6}
 @media(max-width:700px){.ms-card{padding:17px 14px;border-radius:11px}.ms-card-heading h2{font-size:19px}.ms-balance-card{padding:17px 14px}.ms-disconnect{align-items:flex-start;flex-direction:column}.ms-secondary-btn{width:100%}.ms-form input{font-size:16px}}
+
+
+/* Money Sender amount selector and cooldown notice */
+.ms-amount-presets{display:flex;flex-wrap:wrap;gap:8px;margin-top:-5px}
+.ms-amount-presets button{flex:1 1 88px;min-height:39px;padding:9px 10px;border:1px solid #d8b66b55;border-radius:8px;background:#d8b66b0b;color:#d9c58f;font-size:11px;font-weight:700;transition:background .18s,border-color .18s,transform .18s}
+.ms-amount-presets button:hover{border-color:#d8b66b;background:#d8b66b18}
+.ms-amount-presets button.active{border-color:#d8b66b;background:linear-gradient(110deg,#b38c4728,#efd18b22);color:#f3d99b;box-shadow:inset 0 0 0 1px #d8b66b33}
+.ms-notice.error{border-color:#d8b66b66;background:#d8b66b0c;color:#f3d99b}
+.ms-notice.error svg{color:#d8b66b}
+@media(max-width:700px){.ms-amount-presets{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}.ms-amount-presets button{min-width:0;padding:9px 5px;font-size:10px}}
