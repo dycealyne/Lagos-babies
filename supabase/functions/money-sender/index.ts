@@ -385,11 +385,31 @@ Deno.serve(async req => {
             .update({status:batchStatus,updated_at:now}).eq("id",job.bulk_batch_id).eq("user_id",uid);
         }
       }
+      const { data: queuedRecipients, error: queuedError } = await supabase.from("money_sender_bulk_recipients")
+        .select("id,batch_id").eq("user_id",uid).eq("status","queued");
+      if (queuedError) throw queuedError;
+      if (queuedRecipients?.length) {
+        const { error: cancelQueuedError } = await supabase.from("money_sender_bulk_recipients")
+          .update({status:"cancelled",updated_at:now}).eq("user_id",uid).eq("status","queued");
+        if (cancelQueuedError) throw cancelQueuedError;
+      }
+      const batchIds = [...new Set((queuedRecipients || []).map((row:any)=>row.batch_id))];
+      for (const batchId of batchIds) {
+        const { data: batch, error: batchReadError } = await supabase.from("money_sender_bulk_batches")
+          .select("status").eq("id",batchId).eq("user_id",uid).maybeSingle();
+        if (batchReadError) throw batchReadError;
+        if (batch && !["completed","unknown","cancelled"].includes(batch.status)) {
+          const batchStatus = batch.status === "queued" ? "cancelled" : "partial";
+          const { error: batchUpdateError } = await supabase.from("money_sender_bulk_batches")
+            .update({status:batchStatus,updated_at:now}).eq("id",batchId).eq("user_id",uid);
+          if (batchUpdateError) throw batchUpdateError;
+        }
+      }
       return json({
-        cancelledChunks,waitingForInFlight,unresolvedJobs,
+        cancelledChunks,queuedRecipients:queuedRecipients?.length || 0,waitingForInFlight,unresolvedJobs,
         message: waitingForInFlight || unresolvedJobs
-          ? "All unsent pending chunks were cancelled. A request already in progress or an uncertain result still needs checking; completed chunks remain sent."
-          : "All pending chunks were cancelled. Completed chunks remain sent."
+          ? "All unsent pending chunks and queued bulk recipients were cancelled. A request already in progress or an uncertain result still needs checking; completed chunks remain sent."
+          : "All pending chunks and queued bulk recipients were cancelled. Completed chunks remain sent."
       });
     }
 
