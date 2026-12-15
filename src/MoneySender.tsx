@@ -26,8 +26,9 @@ export default function MoneySender() {
   const [busy, setBusy] = useState('');
   const [notice, setNotice] = useState('');
   const [noticeError, setNoticeError] = useState(false);
-  const [lastTransfer, setLastTransfer] = useState<Result | null>(null);
-  const [stepTwoFactor, setStepTwoFactor] = useState(false);\n  const [stepCode, setStepCode] = useState('');\n  const [pendingTransfer, setPendingTransfer] = useState<Result | null>(null);
+  const [stepTwoFactor, setStepTwoFactor] = useState(false);
+  const [stepCode, setStepCode] = useState('');
+  const [pendingTransfer, setPendingTransfer] = useState<Result | null>(null);
 
   async function refreshBalance() {
     setBusy('balance');
@@ -128,7 +129,7 @@ export default function MoneySender() {
     try {
       await callMoneySender({ action:'elevate_2fa', code:stepCode });
       const result = await callMoneySender({ action:'send', ...pendingTransfer });
-      setLastTransfer(result);
+      
       setStepTwoFactor(false); setStepCode(''); setPendingTransfer(null);
       setNotice('LagosLife confirmed the transfer to @' + pendingTransfer.recipientUsername + '.');
       setNoticeError(false); setAmount(''); setPin('');
@@ -195,7 +196,7 @@ export default function MoneySender() {
             {stepTwoFactor && (
               <form className="ms-form ms-transfer-form" onSubmit={confirmStepTwoFactor}>
                 <div className="ms-recipient"><LockKeyhole size={18}/><div><b>Additional LagosLife verification</b><small>Your transfer is pending. Enter the 6-digit code to continue.</small></div></div>
-                <label>VERIFICATION CODE<input value={stepCode} onChange={e=>setStepCode(e.target.value.replace(/\\D/g,'').slice(0,6))} inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="6-digit code" required/></label>
+                <label>VERIFICATION CODE<input value={stepCode} onChange={e=>setStepCode(e.target.value.replace(/\D/g,'').slice(0,6))} inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="6-digit code" required/></label>
                 <button className="primary-btn" disabled={busy==='step2fa' || stepCode.length!==6}>{busy==='step2fa'?'Verifying & sending...':'Verify & continue transfer'}</button>
               </form>
             )}
