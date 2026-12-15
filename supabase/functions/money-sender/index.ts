@@ -204,8 +204,8 @@ Deno.serve(async req => {
       if (amount > MAX_CHUNK) return json({error:"Transfers are limited to ₦100 billion per request."},400);
       if (pin && !/^\d{4}$/.test(pin)) return json({error:"Transaction PIN must contain 4 digits."},400);
 
-      let { data: tx } = await supabase.from("money_sender_transfers").select("id,idempotency_key,status,created_at").eq("user_id",uid).eq("recipient_player_id",recipientId).eq("amount",String(amount)).in("status",["pending","unknown"]).order("created_at",{ascending:false}).limit(1).maybeSingle();
-      if (tx?.status === "unknown") return json({error:"A previous transfer has an uncertain result. Refresh your LagosLife wallet and contact support before retrying; this prevents a duplicate payment.",status:"unknown",transferId:tx.id},409);
+      let { data: tx } = await supabase.from("money_sender_transfers").select("id,idempotency_key,status,created_at").eq("user_id",uid).eq("recipient_player_id",recipientId).eq("amount",String(amount)).in("status",["pending","unknown","processing"]).order("created_at",{ascending:false}).limit(1).maybeSingle();
+      if (tx?.status === "unknown" || tx?.status === "processing") return json({error:"A previous transfer is still processing or has an uncertain result. Refresh your LagosLife wallet and contact support before retrying; this prevents a duplicate payment.",status:"unknown",transferId:tx.id},409);
 
       // A pending record is a retry of the same idempotent transaction, not a new send.
       if (!tx) {
@@ -226,7 +226,13 @@ Deno.serve(async req => {
         await supabase.from("money_sender_transfers").update({status:"processing",updated_at:new Date().toISOString()}).eq("id",tx.id);
       }
 
-      const res = await provider("/api/send",cookie,"POST",{to:recipientId,amount,...(pin ? {pin}: {})},{"idempotency-key":tx.idempotency_key});
+      let res: Response;
+      try {
+        res = await provider("/api/send",cookie,"POST",{to:recipientId,amount,...(pin ? {pin}: {})},{"idempotency-key":tx.idempotency_key});
+      } catch {
+        await supabase.from("money_sender_transfers").update({status:"unknown",provider_response:{message:"Network outcome uncertain; do not retry as a new transfer."},updated_at:new Date().toISOString()}).eq("id",tx.id);
+        return json({sent:false,transferId:tx.id,status:"unknown",error:"The connection was interrupted while LagosLife was processing this transfer. Its result is uncertain. Check your LagosLife wallet and contact support; do not send again yet."},503);
+      }
       const data = await readJson(res);
       const requiresStep = /two-step|2fa|verification|challenge/i.test(String(data.error || data.message || ""));
       if (requiresStep) {
