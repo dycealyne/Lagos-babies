@@ -172,7 +172,8 @@ Deno.serve(async req => {
     }
 
     const cookie = await cookieFor(uid);
-    if (!cookie) return json({error:"Connect your LagosLife account first."},401);
+    if (!cookie && !["active_transfer","transfer_status","cancel_transfer"].includes(action))
+      return json({error:"Connect your LagosLife account first."},401);
 
     if (action === "me" || action === "balance") {
       const path = action === "me" ? "/api/auth/me" : "/api/save";
