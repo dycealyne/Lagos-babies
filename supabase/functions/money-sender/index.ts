@@ -154,7 +154,7 @@ Deno.serve(async req => {
 
     if (action === "elevate_2fa") {
       const code = String(input.code || "").trim();
-      if (!/^\\d{6}$/.test(code)) return json({error:"Enter the 6-digit LagosLife verification code."},400);
+      if (!/^\d{6}$/.test(code)) return json({error:"Enter the 6-digit LagosLife verification code."},400);
       let cookie = await cookieFor(uid);
       if (!cookie) return json({error:"Connect your LagosLife account first."},401);
       const res = await provider("/api/auth/2fa",cookie,"POST",{action:"step",code});
