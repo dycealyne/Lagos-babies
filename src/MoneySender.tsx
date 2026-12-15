@@ -5,7 +5,14 @@ import { ArrowUpRight, CheckCircle2, CircleAlert, LockKeyhole, RefreshCw, Wallet
 type Result = Record<string, any>;
 async function callMoneySender(body: Result): Promise<Result> {
   const { data, error } = await supabase.functions.invoke('money-sender', { body });
-  if (error) throw new Error(error.message || 'Money Sender service is unavailable.');
+  if (error) {
+    let payload: Result = {};
+    try {
+      const context = (error as any).context;
+      if (context && typeof context.json === 'function') payload = await context.json();
+    } catch { /* the response may not contain JSON */ }
+    throw Object.assign(new Error(payload.error || error.message || 'Money Sender service is unavailable.'), payload);
+  }
   if (data?.error) throw Object.assign(new Error(data.error), data);
   return data || {};
 }
