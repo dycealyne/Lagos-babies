@@ -43,3 +43,8 @@ create index if not exists money_sender_chunks_user_attempted_idx
   on public.money_sender_transfer_chunks(user_id, attempted_at desc);
 create index if not exists money_sender_chunks_job_status_idx
   on public.money_sender_transfer_chunks(job_id, status, chunk_index);
+
+-- Enforce one active or unresolved chunked job per player even under concurrent requests.
+create unique index if not exists money_sender_one_active_job_per_user_idx
+  on public.money_sender_transfer_jobs(user_id)
+  where status in ('running','unknown');
