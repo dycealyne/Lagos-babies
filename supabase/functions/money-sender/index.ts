@@ -204,7 +204,8 @@ Deno.serve(async req => {
       if (amount > MAX_CHUNK) return json({error:"Transfers are limited to ₦100 billion per request."},400);
       if (pin && !/^\d{4}$/.test(pin)) return json({error:"Transaction PIN must contain 4 digits."},400);
 
-      let { data: tx } = await supabase.from("money_sender_transfers").select("id,idempotency_key,status,created_at").eq("user_id",uid).eq("recipient_player_id",recipientId).eq("amount",String(amount)).in("status",["pending","unknown","processing"]).order("created_at",{ascending:false}).limit(1).maybeSingle();
+      let { data: foundTx } = await supabase.from("money_sender_transfers").select("id,idempotency_key,status,created_at").eq("user_id",uid).eq("recipient_player_id",recipientId).eq("amount",String(amount)).in("status",["pending","unknown","processing"]).order("created_at",{ascending:false}).limit(1).maybeSingle();
+      let tx: { id: string; idempotency_key: string; status: string; created_at: string } | null = foundTx;
       if (tx?.status === "unknown" || tx?.status === "processing") return json({error:"A previous transfer is still processing or has an uncertain result. Refresh your LagosLife wallet and contact support before retrying; this prevents a duplicate payment.",status:"unknown",transferId:tx.id},409);
 
       // A pending record is a retry of the same idempotent transaction, not a new send.
@@ -219,12 +220,14 @@ Deno.serve(async req => {
         const { data: created, error: txError } = await supabase.from("money_sender_transfers").insert({
           user_id:uid,recipient_username:recipientUsername,recipient_player_id:recipientId,
           amount:String(amount),status:"processing",idempotency_key:idempotencyKey,
-        }).select("id,idempotency_key,status").single();
+        }).select("id,idempotency_key,status,created_at").single();
         if (txError) throw txError;
         tx = created;
       } else {
         await supabase.from("money_sender_transfers").update({status:"processing",updated_at:new Date().toISOString()}).eq("id",tx.id);
       }
+
+      if (!tx) throw new Error("Could not create or load the transfer record safely.");
 
       let res: Response;
       try {
