@@ -103,7 +103,7 @@ export default function MoneySender() {
         try {
           const result = await callMoneySender({ action:'process_transfer_chunk', transferId:id, pin:pinValue });
           const snapshot = await loadTransfer(id);
-          if (result.done || ['completed','cancelled','failed','unknown'].includes(snapshot.job?.status)) {
+          if (result.done || ['completed','cancelled','failed','unknown','paused'].includes(snapshot.job?.status)) {
             if (snapshot.job?.status === 'completed') {
               setNotice('All chunks were confirmed by LagosLife. Transfer completed.');
               setNoticeError(false);
@@ -111,6 +111,9 @@ export default function MoneySender() {
               await refreshBalance();
             } else if (snapshot.job?.status === 'cancelled') {
               setNotice('Remaining chunks cancelled. Confirmed chunks remain sent.');
+              setNoticeError(false);
+            } else if (snapshot.job?.status === 'paused') {
+              setNotice('Transfer paused. Confirmed chunks remain sent; resume when ready.');
               setNoticeError(false);
             } else {
               setNotice('Transfer paused for a safety check. Do not resend an uncertain chunk.');
@@ -186,9 +189,35 @@ export default function MoneySender() {
     } finally { setBusy(''); }
   }
 
+  async function pauseTransfer() {
+    if (!transferJob?.id) return;
+    stopRunRef.current = true;
+    setBusy('pause-transfer');
+    try {
+      const result = await callMoneySender({action:'pause_transfer',transferId:transferJob.id});
+      await loadTransfer(transferJob.id);
+      setNotice(result.message || 'Transfer paused.');
+      setNoticeError(false);
+    } catch (e:any) {
+      setNotice(e.message || 'Could not pause this transfer.');
+      setNoticeError(true);
+    } finally { setBusy(''); }
+  }
+
   async function resumeTransfer() {
     if (!transferJob?.id) return;
-    await runTransfer(transferJob.id,pin);
+    setBusy('resume-transfer');
+    try {
+      const result = await callMoneySender({action:'resume_transfer',transferId:transferJob.id});
+      await loadTransfer(transferJob.id);
+      setNotice(result.message || 'Transfer resumed.');
+      setNoticeError(false);
+      setBusy('');
+      await runTransfer(transferJob.id,pin);
+    } catch (e:any) {
+      setNotice(e.message || 'Could not resume this transfer.');
+      setNoticeError(true);
+    } finally { setBusy(''); }
   }
 
   async function resumeLegacyTransfer(e: React.FormEvent) {
@@ -472,17 +501,25 @@ export default function MoneySender() {
               {transferJob.status==='running' && !transferRunning && (
                 <label className="ms-resume-pin">TRANSACTION PIN (IF REQUIRED)<input type="password" inputMode="numeric" maxLength={4} value={pin} onChange={e=>setPin(e.target.value)} placeholder="Enter PIN if required"/></label>
               )}
-              {['running','unknown'].includes(transferJob.status) && (
+              {['running','paused','unknown'].includes(transferJob.status) && (
                 <div className="ms-progress-actions">
                   <button type="button" className="ms-secondary-btn" onClick={cancelAllPendingTransfers} disabled={!!busy || transferJob.cancel_requested}>{busy==='cancel-all'?'Cancelling all...':'Cancel all pending transactions'}</button>
                   {transferJob.status==='running' && (
                     <>
+                      <button type="button" className="ms-secondary-btn" onClick={pauseTransfer} disabled={!!busy}>{busy==='pause-transfer'?'Pausing...':'Pause transfer'}</button>
                       {!transferRunning && <button type="button" className="primary-btn" onClick={resumeTransfer} disabled={!!busy}>Resume transfer</button>}
                       <button type="button" className="ms-secondary-btn" onClick={cancelTransfer} disabled={!!busy || transferJob.cancel_requested}>{busy==='cancel-transfer'?'Cancelling...':'Cancel remaining chunks'}</button>
                     </>
                   )}
+                  {transferJob.status==='paused' && (
+                    <>
+                      <button type="button" className="primary-btn" onClick={resumeTransfer} disabled={!!busy}>{busy==='resume-transfer'?'Resuming...':'Resume transfer'}</button>
+                      <button type="button" className="ms-secondary-btn" onClick={cancelTransfer} disabled={!!busy}>{busy==='cancel-transfer'?'Cancelling...':'Cancel remaining chunks'}</button>
+                    </>
+                  )}
                 </div>
               )}
+              {transferJob.status==='paused' && <small className="ms-amount-help">Paused safely. Completed chunks remain sent; resuming continues with the next uncompleted chunk.</small>}
               {transferJob.status==='completed' && <small className="ms-amount-help">All chunks were confirmed successfully.</small>}
               {transferJob.status==='cancelled' && <small className="ms-amount-help">Remaining chunks were cancelled. Completed chunks were not reversed.</small>}
               {transferJob.status==='unknown' && <small className="ms-amount-help">A chunk has an uncertain outcome. Check your LagosLife wallet/ledger before taking further action. Do not resend it.</small>}
