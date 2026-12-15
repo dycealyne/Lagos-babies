@@ -52,6 +52,11 @@ export default function MoneySender() {
   const [emailVerified, setEmailVerified] = useState(false);
   const [emailCode, setEmailCode] = useState('');
   const [emailCodeSent, setEmailCodeSent] = useState(false);
+  const [bulkUsernames, setBulkUsernames] = useState('');
+  const [bulkAmount, setBulkAmount] = useState('');
+  const [bulkReceipts, setBulkReceipts] = useState<Result[]>([]);
+  const [bulkReceiptRecipients, setBulkReceiptRecipients] = useState<Result[]>([]);
+  const [bulkBatchOpen, setBulkBatchOpen] = useState(false);
   const stopRunRef = useRef(false);
 
   useEffect(() => {
@@ -236,6 +241,45 @@ export default function MoneySender() {
     } catch (e:any) { setNotice(e.message || 'Email verification failed.'); setNoticeError(true); }
     finally { setBusy(''); }
   }
+  async function loadBulkReceipts() {
+    try { const result = await callMoneySender({action:'bulk_receipts'}); setBulkReceipts(result.batches || []); setBulkReceiptRecipients(result.recipients || []); } catch { /* receipt history becomes available after its migration */ }
+  }
+
+  async function shareReceipt(batch: Result, recipientRows: Result[]) {
+    const lines = ['Lagos Babies · LagosLife bulk transfer receipt','Batch: '+batch.id,'Date: '+new Date(batch.created_at).toLocaleString(),'Recipients: '+batch.recipient_count,'Amount per recipient: '+money(batch.amount_each),'Total planned: '+money(batch.total_amount),'Batch status: '+batch.status,'',...recipientRows.map(row=>'@'+row.recipient_username+' — '+money(row.confirmed_amount)+' confirmed — '+row.status)];
+    const receiptText = lines.join('\n');
+    try { if (navigator.share) await navigator.share({title:'Bulk transfer receipt',text:receiptText}); else await navigator.clipboard.writeText(receiptText); setNotice(navigator.share?'Receipt share sheet opened.':'Receipt copied. You can paste and share it.'); setNoticeError(false); }
+    catch (e:any) { if (e?.name!=='AbortError') { try { await navigator.clipboard.writeText(receiptText); setNotice('Receipt copied. You can paste and share it.'); setNoticeError(false); } catch { setNotice('Could not share this receipt on this device.'); setNoticeError(true); } } }
+  }
+
+  async function sendBulkMoney(e: React.FormEvent) {
+    e.preventDefault();
+    const names = bulkUsernames.split(/[\\n,;]+/).map(x=>x.trim()).filter(Boolean);
+    const perPlayer = parseAmount(bulkAmount);
+    if (!emailVerified) { setNotice('Verify your Lagos Babies email before starting a transfer.'); setNoticeError(true); return; }
+    if (!names.length || names.length>100) { setNotice('Enter between 1 and 100 usernames.'); setNoticeError(true); return; }
+    if (!Number.isSafeInteger(perPlayer) || perPlayer<=0) { setNotice('Enter a valid amount per player, such as 2B or 1T.'); setNoticeError(true); return; }
+    const total = perPlayer*names.length;
+    if (!Number.isSafeInteger(total)) { setNotice('The combined bulk total is too large to process safely.'); setNoticeError(true); return; }
+    if (!window.confirm('Send '+money(perPlayer)+' to EACH of '+names.length+' players? Total planned disbursement: '+money(total)+'. Transfers will be processed one player at a time.')) return;
+    setBusy('bulk-start'); setNotice('Checking all recipient usernames. No money is sent during this check.'); setNoticeError(false);
+    try {
+      const created = await callMoneySender({action:'start_bulk_transfer',usernames:names,amountEach:perPlayer});
+      setBulkBatchOpen(true);
+      for (let i=0;i<created.recipients.length;i++) {
+        const row = created.recipients[i];
+        setNotice('Sending to @'+row.recipient_username+' ('+(i+1)+' of '+created.recipients.length+').');
+        const started = await callMoneySender({action:'start_transfer',recipientId:row.recipient_player_id,recipientUsername:row.recipient_username,amount:perPlayer,bulkBatchId:created.batch.id,bulkRecipientId:row.id});
+        setTransferJob(started.job); setTransferChunks([]);
+        await runTransfer(started.job.id,pin);
+        const status = await callMoneySender({action:'transfer_status',transferId:started.job.id});
+        if (status.job?.status!=='completed') { setNotice('Bulk transfer paused at @'+row.recipient_username+'. Check the grouped receipt before continuing.'); setNoticeError(true); break; }
+      }
+      setBulkUsernames(''); setBulkAmount(''); setPin('');
+      await loadBulkReceipts();
+    } catch (e:any) { setNotice(e.message || 'Bulk transfer could not be started. Check the batch receipt before retrying.'); setNoticeError(true); await loadBulkReceipts(); }
+    finally { setBusy(''); }
+  }
   async function findRecipient(e: React.FormEvent) {
     e.preventDefault(); setBusy('lookup'); setVerifiedRecipient(null);
     try {
@@ -385,6 +429,30 @@ export default function MoneySender() {
               {transferJob.status==='unknown' && <small className="ms-amount-help">A chunk has an uncertain outcome. Check your LagosLife wallet/ledger before taking further action. Do not resend it.</small>}
             </div>
           )}
+          <div className="ms-card ms-bulk-card">
+            <div className="ms-card-heading"><WalletCards size={22}/><div><h2>Bulk transfer</h2><p>Enter one amount and every listed player receives that same amount. Maximum 100 usernames per batch.</p></div></div>
+            <form className="ms-form" onSubmit={sendBulkMoney}>
+              <label>RECIPIENT USERNAMES (ONE PER LINE OR COMMA-SEPARATED)<textarea rows={5} value={bulkUsernames} onChange={e=>setBulkUsernames(e.target.value)} placeholder={"PlayerOne\nPlayerTwo\nPlayerThree"} required/></label>
+              <label>AMOUNT EACH PLAYER RECEIVES<input type="text" value={bulkAmount} onChange={e=>setBulkAmount(e.target.value.toUpperCase().replace(/[^0-9.BT,]/g,""))} placeholder="e.g. 2B" required/></label>
+              <small className="ms-amount-help">The amount is per recipient, not shared between recipients. Each transfer is sent individually in chunks of up to 100B.</small>
+              <button className="primary-btn" disabled={!!busy || transferRunning}>{busy==="bulk-start"?"Checking recipients...":"Review & send bulk transfer"}</button>
+            </form>
+          </div>
+          <div className="ms-card ms-bulk-receipts">
+            <details open={bulkBatchOpen} onToggle={e=>setBulkBatchOpen((e.currentTarget as HTMLDetailsElement).open)}>
+              <summary><span><b>Bulk transfer receipts</b><small>{bulkReceipts.length} saved batches · grouped by transfer</small></span><span className="ms-receipt-chevron">⌄</span></summary>
+              <div className="ms-receipt-list">
+                {bulkReceipts.length===0 ? <p className="ms-amount-help">Your completed and partial bulk transfer receipts will appear here.</p> : bulkReceipts.map(batch=>{
+                  const rows=bulkReceiptRecipients.filter(row=>row.batch_id===batch.id);
+                  return <div className="ms-receipt-batch" key={batch.id}>
+                    <div className="ms-receipt-batch-head"><div><b>{rows.length} recipients · {money(batch.amount_each)} each</b><small>{new Date(batch.created_at).toLocaleString()} · {batch.status}</small></div><button type="button" className="ms-secondary-btn" onClick={()=>shareReceipt(batch,rows)}>Share receipt</button></div>
+                    <div className="ms-receipt-rows">{rows.map(row=><div className="ms-receipt-row" key={row.id}><span>@{row.recipient_username}</span><b>{money(row.confirmed_amount)}</b><small>{row.status}</small></div>)}</div>
+                    <div className="ms-receipt-total">Batch total: {money(rows.reduce((sum,row)=>sum+Number(row.confirmed_amount||0),0))} confirmed of {money(batch.total_amount)}</div>
+                  </div>;
+                })}
+              </div>
+            </details>
+          </div>
           <div className="ms-card ms-disconnect"><div><b>LagosLife account connected</b><small>Disconnect when you finish using Money Sender.</small></div><button className="ms-secondary-btn" onClick={disconnect} disabled={!!busy}>{busy==='logout'?'Disconnecting...':'Disconnect'}</button></div>
         </>
       )}
