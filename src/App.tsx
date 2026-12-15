@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { auth, api, ws, supabase } from './supabase-client';
 import EventsPage from './EventsPage';
+import MoneySender from './MoneySender';
 import {
   Activity,
   Award,
@@ -734,28 +735,7 @@ export default function App() {
           </div>
         </header>
         <div className="page-content">
-          {tab === 'money-sender' && (
-            <section className="money-sender-page">
-              <div className="directory-heading">
-                <div>
-                  <span className="section-kicker">LAGOS BABIES · PLAYER SERVICES</span>
-                  <h1>Money <em>Sender</em></h1>
-                  <p>Use the Money Sender service below. Transfers are handled by the external provider.</p>
-                </div>
-              </div>
-              <div className="money-sender-frame-wrap">
-                <iframe
-                  className="money-sender-frame"
-                  src="https://moneysender.onrender.com/client"
-                  title="Treasury Pro Money Sender"
-                  loading="lazy"
-                  referrerPolicy="strict-origin-when-cross-origin"
-                  allow="clipboard-read; clipboard-write"
-                />
-              </div>
-              <p className="money-sender-note">Money Sender is provided by a third party. Lagos Babies does not receive or process your LagosLife login details or transfers. Check the provider carefully before entering passwords, verification codes or transaction PINs.</p>
-            </section>
-          )}
+          {tab === 'money-sender' && <MoneySender />}
           {tab === 'home' && (
             <>
               <section className="hero-card">
