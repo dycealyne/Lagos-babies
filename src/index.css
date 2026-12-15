@@ -1804,3 +1804,28 @@ body,.app-shell{background:var(--bg);color:#26352f}
 
 /* Money Sender embedded provider page */
 .money-sender-page{width:100%;min-width:0}.money-sender-frame-wrap{width:100%;height:calc(100vh - 190px);min-height:680px;overflow:hidden;border:1px solid #e4e0d5;border-radius:12px;background:#fffefa;box-shadow:0 8px 28px #27382e0a}.money-sender-frame{display:block;width:100%;height:100%;border:0;background:#fff}.money-sender-note{margin:12px 2px 0;color:#7d887f;font-size:10px;line-height:1.7}@media(max-width:700px){.money-sender-frame-wrap{height:calc(100dvh - 175px);min-height:620px;border-radius:9px}.money-sender-note{font-size:9px}}
+
+/* Native LagosLife Money Sender */
+.money-sender-page{width:100%;max-width:1100px;margin:0 auto}
+.ms-security-note{display:flex;align-items:flex-start;gap:10px;padding:13px 15px;margin:0 0 18px;border:1px solid #d8b66b55;border-radius:10px;background:#d8b66b0c;color:var(--text-muted,#aeb5ac);font-size:12px;line-height:1.6}
+.ms-security-note svg{flex:0 0 auto;color:#d8b66b}
+.ms-card{padding:22px;margin:0 0 16px;border:1px solid #d8b66b30;border-radius:14px;background:linear-gradient(145deg,#151918,#101312);box-shadow:0 12px 35px #0002}
+.ms-card-heading{display:flex;align-items:center;gap:13px;margin-bottom:20px;color:#d8b66b}
+.ms-card-heading h2{margin:0;color:#f3f0e8;font:600 22px 'Playfair Display',serif}
+.ms-card-heading p{margin:4px 0 0;color:#9ca79f;font-size:12px}
+.ms-form{display:grid;gap:14px;max-width:560px}
+.ms-form label{display:grid;gap:7px;color:#c9c6ba;font-size:10px;font-weight:700;letter-spacing:1px}
+.ms-form input{width:100%;min-width:0;padding:13px 14px;border:1px solid #ffffff20;border-radius:8px;outline:none;background:#090d0c;color:#f6f2e9;font:500 14px 'DM Sans',sans-serif;letter-spacing:0}
+.ms-form input:focus{border-color:#d8b66b;box-shadow:0 0 0 3px #d8b66b18}
+.ms-form .primary-btn{display:flex;justify-content:center;align-items:center;gap:8px;width:100%;margin-top:4px}
+.ms-secondary-btn{display:inline-flex;justify-content:center;align-items:center;gap:8px;width:max-content;max-width:100%;padding:11px 16px;border:1px solid #d8b66b77;border-radius:8px;background:#d8b66b12;color:#f3d99b;font-size:12px;font-weight:700}
+.ms-secondary-btn:disabled,.ms-form button:disabled{opacity:.5;cursor:not-allowed}
+.ms-balance-card{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:22px;margin-bottom:16px;border:1px solid #d8b66b55;border-radius:14px;background:radial-gradient(ellipse at top right,#d8b66b20,transparent 60%),#111715}
+.ms-balance-card div{display:grid;gap:7px}.ms-balance-card span{color:#c7b88f;font-size:10px;font-weight:700;letter-spacing:1.2px}.ms-balance-card strong{color:#f3d99b;font:600 clamp(25px,5vw,38px) 'Playfair Display',serif;overflow-wrap:anywhere}.ms-balance-card small{color:#a5afa7;font-size:11px}
+.ms-icon-btn{display:grid;place-items:center;width:42px;height:42px;flex:0 0 auto;border:1px solid #d8b66b55;border-radius:50%;background:#d8b66b12;color:#f3d99b}
+.ms-recipient{display:flex;align-items:center;gap:10px;padding:12px;border:1px solid #64bd8c55;border-radius:9px;background:#64bd8c0c;color:#7cdaa1}
+.ms-recipient div{display:grid;gap:3px}.ms-recipient b{color:#e7f5eb;font-size:13px}.ms-recipient small{color:#9ba99e;font-size:10px}
+.ms-transfer-form{margin-top:18px;padding-top:18px;border-top:1px solid #ffffff18}
+.ms-disconnect{display:flex;align-items:center;justify-content:space-between;gap:12px}.ms-disconnect div{display:grid;gap:4px}.ms-disconnect b{color:#eee8d8;font-size:13px}.ms-disconnect small{color:#9ca79f;font-size:11px}
+.ms-notice{display:flex;align-items:flex-start;gap:9px;padding:12px 14px;margin:14px 0;border:1px solid #64bd8c55;border-radius:9px;background:#64bd8c0d;color:#bfe8cb;font-size:12px;line-height:1.5}.ms-notice span{display:flex;flex:0 0 auto}.ms-notice.error{border-color:#e17d7d66;background:#e17d7d0c;color:#f0b6b6}
+@media(max-width:700px){.ms-card{padding:17px 14px;border-radius:11px}.ms-card-heading h2{font-size:19px}.ms-balance-card{padding:17px 14px}.ms-disconnect{align-items:flex-start;flex-direction:column}.ms-secondary-btn{width:100%}.ms-form input{font-size:16px}}
