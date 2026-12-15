@@ -1854,3 +1854,123 @@ body,.app-shell{background:var(--bg);color:#26352f}
 @media(max-width:700px){.ms-progress-actions{display:grid}.ms-progress-actions button{width:100%}}
 
 .ms-resume-pin{display:grid;gap:7px;margin:12px 0;color:#c9c6ba;font-size:10px;font-weight:700;letter-spacing:1px}.ms-resume-pin input{width:100%;padding:12px;border:1px solid #ffffff20;border-radius:8px;background:#090d0c;color:#f6f2e9;font:500 14px 'DM Sans',sans-serif;letter-spacing:0}
+
+
+/* Friendly blue-teal Money Sender and navigation theme */
+:root {
+  --ms-ink: #173b46;
+  --ms-muted: #607b83;
+  --ms-blue: #287f91;
+  --ms-blue-deep: #1d6374;
+  --ms-mint: #dff3ef;
+  --ms-surface: #f5fbfa;
+  --ms-border: #cfe5e3;
+}
+.side-nav button.active {
+  background: #e4f3f1;
+  color: #216b78;
+  border-left-color: #3a9aa0;
+}
+.side-nav button:hover:not(.active) {
+  background: #f0f8f7;
+  color: #286f7a;
+}
+.mobile-menu-toggle,
+.mobile-menu-close {
+  border-color: #cfe5e3;
+  background: #f5fbfa;
+  color: #286f7a;
+}
+.money-sender-page .ms-security-note {
+  border-color: #c9e5e1;
+  background: #edf8f6;
+  color: #42666c;
+}
+.money-sender-page .ms-security-note svg { color: #287f91; }
+.money-sender-page .ms-card,
+.money-sender-page .ms-transfer-progress {
+  border-color: #cfe5e3;
+  background: linear-gradient(145deg, #ffffff, #f3faf9);
+  box-shadow: 0 10px 28px #1b59600c;
+}
+.money-sender-page .ms-card-heading,
+.money-sender-page .ms-card-heading h2 { color: #1e5865; }
+.money-sender-page .ms-card-heading p,
+.money-sender-page .ms-disconnect small,
+.money-sender-page .ms-amount-help { color: #648087; }
+.money-sender-page .ms-form label,
+.money-sender-page .ms-resume-pin { color: #4d6d74; }
+.money-sender-page .ms-form input,
+.money-sender-page .ms-resume-pin input {
+  border-color: #cfe1e0;
+  background: #fbfefd;
+  color: #173b46;
+}
+.money-sender-page .ms-form input:focus,
+.money-sender-page .ms-resume-pin input:focus {
+  border-color: #3a9aa0;
+  box-shadow: 0 0 0 3px #3a9aa01a;
+}
+.money-sender-page .ms-secondary-btn,
+.money-sender-page .ms-amount-presets button {
+  border-color: #b9dcd9;
+  background: #eaf6f4;
+  color: #246b76;
+}
+.money-sender-page .ms-amount-presets button.active {
+  border-color: #3a9aa0;
+  background: #d9efeb;
+  color: #185c68;
+  box-shadow: inset 0 0 0 1px #3a9aa033;
+}
+.money-sender-page .ms-balance-card {
+  border-color: #b9dcd9;
+  background: radial-gradient(ellipse at top right, #bfe8e1 0%, transparent 62%), #eaf6f4;
+}
+.money-sender-page .ms-balance-card span,
+.money-sender-page .ms-balance-card small { color: #55777c; }
+.money-sender-page .ms-balance-card strong { color: #185c68; }
+.money-sender-page .ms-icon-btn {
+  border-color: #b9dcd9;
+  background: #ffffffa8;
+  color: #246b76;
+}
+.money-sender-page .ms-recipient {
+  border-color: #b9dfd0;
+  background: #edf8f2;
+  color: #27815f;
+}
+.money-sender-page .ms-recipient b { color: #245d4d; }
+.money-sender-page .ms-recipient small { color: #628276; }
+.money-sender-page .ms-transfer-form { border-top-color: #dcebe8; }
+.money-sender-page .ms-disconnect b { color: #244e58; }
+.money-sender-page .ms-progress-track { background: #dcebe8; }
+.money-sender-page .ms-progress-fill {
+  background: linear-gradient(90deg, #4babb0, #83d4c1);
+}
+.money-sender-page .ms-progress-meta { color: #648087; }
+.money-sender-page .ms-progress-meta b { color: #216b78; }
+.money-sender-page .ms-notice {
+  border-color: #b9dfd0;
+  background: #edf8f2;
+  color: #286b55;
+}
+.money-sender-page .ms-notice.error {
+  border-color: #f0d0c8;
+  background: #fff5f2;
+  color: #9b5145;
+}
+.money-sender-page .ms-notice.error svg { color: #b76555; }
+.money-sender-page .ms-progress-actions .primary-btn,
+.money-sender-page .ms-form .primary-btn {
+  background: linear-gradient(110deg, #287f91, #49a6a6);
+  color: #fff;
+}
+.money-sender-page .ms-secondary-btn:hover,
+.money-sender-page .ms-amount-presets button:hover {
+  border-color: #3a9aa0;
+  background: #dff1ee;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .side-nav button { transition: background .18s ease, color .18s ease; }
+}
