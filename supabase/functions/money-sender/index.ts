@@ -296,7 +296,8 @@ Deno.serve(async req => {
       if (legacyError) throw legacyError;
       if (legacy?.length) return json({error:"A previous transfer needs to be resolved before starting another.",transferId:legacy[0].id,status:legacy[0].status},409);
 
-      const chunkCount = Math.ceil(amount / MAX_CHUNK);
+      const useChunks = amount >= 1_000_000_000_000;
+      const chunkCount = useChunks ? Math.ceil(amount / MAX_CHUNK) : 1;
       const { data: job, error: createJobError } = await supabase.from("money_sender_transfer_jobs").insert({
         user_id:uid,recipient_username:recipientUsername,recipient_player_id:recipientId,
         total_amount:String(amount),chunk_count:chunkCount,status:"running",bulk_batch_id:input.bulkBatchId || null,bulk_recipient_id:input.bulkRecipientId || null
@@ -309,7 +310,7 @@ Deno.serve(async req => {
       }
       const chunks = Array.from({length:chunkCount},(_,i)=>({
         job_id:job.id,user_id:uid,chunk_index:i+1,
-        amount:String(Math.min(MAX_CHUNK,amount-i*MAX_CHUNK)),
+        amount:String(useChunks ? Math.min(MAX_CHUNK,amount-i*MAX_CHUNK) : amount),
         idempotency_key:crypto.randomUUID(),status:"pending"
       }));
       const { error: chunksError } = await supabase.from("money_sender_transfer_chunks").insert(chunks);
@@ -574,7 +575,8 @@ Deno.serve(async req => {
       const pin = String(input.pin || "");
       if (!/^[a-f0-9]{20}$/i.test(recipientId) || !recipientUsername) return json({error:"Verify the recipient before sending."},400);
       if (!Number.isSafeInteger(amount) || amount <= 0) return json({error:"Enter a whole-number transfer amount."},400);
-      if (amount > MAX_CHUNK) return json({error:"Transfers are limited to ₦100 billion per request."},400);
+      if (amount >= 1_000_000_000_000) return json({error:"Transfers of ₦1 trillion and above must use the chunked transfer flow."},400);
+      if (amount > MAX_CHUNK) return json({error:"This LagosLife single-request amount exceeds the currently supported 100B provider limit. Use the chunked transfer flow for ₦1T and above."},400);
       if (pin && !/^\d{4}$/.test(pin)) return json({error:"Transaction PIN must contain 4 digits."},400);
 
       const lockToken = crypto.randomUUID();
