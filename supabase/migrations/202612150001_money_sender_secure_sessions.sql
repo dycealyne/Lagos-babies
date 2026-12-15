@@ -33,3 +33,44 @@ grant all on public.money_sender_transfers to service_role;
 
 create index if not exists money_sender_transfers_user_created_idx
   on public.money_sender_transfers(user_id, created_at desc);
+
+
+-- Serialize real-money sends per connected LagosLife account. A lock is deliberately
+-- not time-expired: an interrupted request must be reconciled before another send.
+alter table public.money_sender_sessions
+  add column if not exists send_lock_token uuid;
+
+create or replace function public.acquire_money_sender_send_lock(p_user_id uuid, p_token uuid)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  update public.money_sender_sessions
+     set send_lock_token = p_token, updated_at = now()
+   where user_id = p_user_id
+     and send_lock_token is null;
+  return found;
+end;
+$$;
+
+create or replace function public.release_money_sender_send_lock(p_user_id uuid, p_token uuid)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  update public.money_sender_sessions
+     set send_lock_token = null, updated_at = now()
+   where user_id = p_user_id
+     and send_lock_token = p_token;
+  return found;
+end;
+$$;
+
+revoke all on function public.acquire_money_sender_send_lock(uuid, uuid) from public, anon, authenticated;
+revoke all on function public.release_money_sender_send_lock(uuid, uuid) from public, anon, authenticated;
+grant execute on function public.acquire_money_sender_send_lock(uuid, uuid) to service_role;
+grant execute on function public.release_money_sender_send_lock(uuid, uuid) to service_role;
