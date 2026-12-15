@@ -321,6 +321,14 @@ Deno.serve(async req => {
       return json({job,chunkCount,chunkAmountLimit:MAX_CHUNK});
     }
 
+    if (action === "legacy_pending_transfer") {
+      const { data, error } = await supabase.from("money_sender_transfers")
+        .select("id,status,amount,recipient_username,recipient_player_id,created_at,provider_response")
+        .eq("user_id",uid).in("status",["pending","processing","unknown"]).order("created_at",{ascending:false}).limit(1).maybeSingle();
+      if (error) throw error;
+      return json({transfer:data || null});
+    }
+
     if (action === "active_transfer") {
       const { data, error } = await supabase.from("money_sender_transfer_jobs")
         .select("id,user_id,recipient_username,recipient_player_id,total_amount,chunk_count,confirmed_amount,status,cancel_requested,created_at,updated_at")
