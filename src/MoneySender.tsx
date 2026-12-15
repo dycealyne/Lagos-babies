@@ -47,6 +47,8 @@ export default function MoneySender() {
   const [pendingTransfer, setPendingTransfer] = useState<Result | null>(null);
   const [cooldownSeconds, setCooldownSeconds] = useState(0);
   const [transferJob, setTransferJob] = useState<Result | null>(null);
+  const [legacyPending, setLegacyPending] = useState<Result | null>(null);
+  const [legacyCode, setLegacyCode] = useState('');
   const [transferChunks, setTransferChunks] = useState<Result[]>([]);
   const [transferRunning, setTransferRunning] = useState(false);
   const [emailVerified, setEmailVerified] = useState(false);
@@ -189,6 +191,25 @@ export default function MoneySender() {
     await runTransfer(transferJob.id,pin);
   }
 
+  async function resumeLegacyTransfer(e: React.FormEvent) {
+    e.preventDefault();
+    if (!legacyPending || legacyCode.length!==6) return;
+    setBusy('legacy-recovery');
+    try {
+      await callMoneySender({action:'elevate_2fa',code:legacyCode});
+      const result = await callMoneySender({action:'send',recipientId:legacyPending.recipient_player_id,recipientUsername:legacyPending.recipient_username,amount:Number(legacyPending.amount)});
+      setLegacyPending(null); setLegacyCode('');
+      setNotice(result.sent ? 'LagosLife confirmed the original pending transfer.' : 'LagosLife did not confirm the original transfer. Check its status before doing anything else.');
+      setNoticeError(!result.sent);
+      const fresh = await callMoneySender({action:'legacy_pending_transfer'});
+      setLegacyPending(fresh.transfer || null);
+      if (result.sent) await refreshBalance();
+    } catch (err:any) {
+      setNotice(err.message || 'Could not verify and resume the original transfer.'); setNoticeError(true);
+      try { const fresh = await callMoneySender({action:'legacy_pending_transfer'}); setLegacyPending(fresh.transfer || null); } catch { /* preserve current record */ }
+    } finally { setBusy(''); }
+  }
+
 
   useEffect(() => {
     let active = true;
@@ -198,6 +219,7 @@ export default function MoneySender() {
       try { const verification = await callMoneySender({ action:'email_verification_status' }); if (active) setEmailVerified(Boolean(verification.verified)); } catch { /* verification status can be loaded after migration */ }
       try { const b = await callMoneySender({ action: 'balance' }); if (active) setBalance(b); }
       catch { /* show connect prompt if the session expired */ }
+      try { const legacy = await callMoneySender({ action:'legacy_pending_transfer' }); if (active) setLegacyPending(legacy.transfer || null); } catch { /* legacy status can be loaded separately */ }
       try {
         const activeJob = await callMoneySender({ action: 'active_transfer' });
         if (active && activeJob.job) {
@@ -401,6 +423,16 @@ export default function MoneySender() {
         </div>
       ) : (
         <>
+          {legacyPending && (
+            <div className="ms-card ms-transfer-progress">
+              <div className="ms-card-heading"><LockKeyhole size={20}/><div><h2>Resume pending LagosLife transfer</h2><p>Original transfer to @{legacyPending.recipient_username} · {money(legacyPending.amount)}. This uses the original transaction reference, not a new payment.</p></div></div>
+              <form className="ms-form" onSubmit={resumeLegacyTransfer}>
+                <label>6-DIGIT LAGOSLIFE VERIFICATION CODE<input value={legacyCode} onChange={e=>setLegacyCode(e.target.value.replace(/\D/g,'').slice(0,6))} inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="Enter LagosLife code" required/></label>
+                <button className="primary-btn" disabled={busy==='legacy-recovery' || legacyCode.length!==6}>{busy==='legacy-recovery'?'Verifying original transfer...':'Verify & resume original transfer'}</button>
+              </form>
+              <small className="ms-amount-help">Only continue if you requested this exact transfer. Never share the code with anyone.</small>
+            </div>
+          )}
           <div className="ms-balance-card">
             <div><span>YOUR LAGOSLIFE WALLET BALANCE</span><strong>{money(balance?.walletBalance)}</strong><small>Bank savings: {money(balance?.bankSavings)}</small></div>
             <button className="ms-icon-btn" onClick={refreshBalance} disabled={!!busy}><RefreshCw size={17}/></button>
