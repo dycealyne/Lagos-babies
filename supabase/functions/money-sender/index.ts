@@ -172,7 +172,7 @@ Deno.serve(async req => {
     }
 
     const cookie = await cookieFor(uid);
-    if (!cookie && !["active_transfer","transfer_status","cancel_transfer"].includes(action))
+    if (!cookie && !["active_transfer","transfer_status","cancel_transfer","cancel_all_transfers"].includes(action))
       return json({error:"Connect your LagosLife account first."},401);
 
     if (action === "me" || action === "balance") {
@@ -343,6 +343,54 @@ Deno.serve(async req => {
         .select("id,chunk_index,amount,status,attempted_at,completed_at").eq("job_id",job.id).order("chunk_index");
       if (chunksError) throw chunksError;
       return json({job,chunks:chunks || []});
+    }
+
+    if (action === "cancel_all_transfers") {
+      const { data: jobs, error: jobsError } = await supabase.from("money_sender_transfer_jobs")
+        .select("id,status,cancel_requested,bulk_batch_id,bulk_recipient_id")
+        .eq("user_id",uid).in("status",["running","unknown"]);
+      if (jobsError) throw jobsError;
+      let cancelledChunks = 0;
+      let waitingForInFlight = 0;
+      let unresolvedJobs = 0;
+      const now = new Date().toISOString();
+      for (const job of jobs || []) {
+        const { data: pendingChunks, error: pendingError } = await supabase.from("money_sender_transfer_chunks")
+          .select("id").eq("job_id",job.id).eq("status","pending");
+        if (pendingError) throw pendingError;
+        if (pendingChunks?.length) {
+          const { error: cancelChunksError } = await supabase.from("money_sender_transfer_chunks")
+            .update({status:"cancelled",updated_at:now}).eq("job_id",job.id).eq("status","pending");
+          if (cancelChunksError) throw cancelChunksError;
+          cancelledChunks += pendingChunks.length;
+        }
+        const { data: inFlight, error: inFlightError } = await supabase.from("money_sender_transfer_chunks")
+          .select("id").eq("job_id",job.id).eq("status","processing").limit(1);
+        if (inFlightError) throw inFlightError;
+        const isUnknown = job.status === "unknown";
+        const nextStatus = isUnknown ? "unknown" : inFlight?.length ? "running" : "cancelled";
+        if (isUnknown) unresolvedJobs++;
+        if (inFlight?.length) waitingForInFlight++;
+        const { error: updateJobError } = await supabase.from("money_sender_transfer_jobs")
+          .update({cancel_requested:true,status:nextStatus,updated_at:now}).eq("id",job.id).eq("user_id",uid);
+        if (updateJobError) throw updateJobError;
+        if (job.bulk_recipient_id) {
+          const recipientStatus = isUnknown ? "unknown" : inFlight?.length ? "running" : "cancelled";
+          await supabase.from("money_sender_bulk_recipients")
+            .update({status:recipientStatus,updated_at:now}).eq("id",job.bulk_recipient_id).eq("user_id",uid);
+        }
+        if (job.bulk_batch_id) {
+          const batchStatus = isUnknown ? "unknown" : inFlight?.length ? "running" : "partial";
+          await supabase.from("money_sender_bulk_batches")
+            .update({status:batchStatus,updated_at:now}).eq("id",job.bulk_batch_id).eq("user_id",uid);
+        }
+      }
+      return json({
+        cancelledChunks,waitingForInFlight,unresolvedJobs,
+        message: waitingForInFlight || unresolvedJobs
+          ? "All unsent pending chunks were cancelled. A request already in progress or an uncertain result still needs checking; completed chunks remain sent."
+          : "All pending chunks were cancelled. Completed chunks remain sent."
+      });
     }
 
     if (action === "cancel_transfer") {
