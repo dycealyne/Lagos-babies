@@ -209,9 +209,15 @@ Deno.serve(async req => {
       if (lockError) throw lockError;
       if (!lockAcquired) return json({error:"Another transfer from this LagosLife account is being processed. Wait for it to finish before starting another."},409);
       try {
-        let { data: foundTx } = await supabase.from("money_sender_transfers").select("id,idempotency_key,status,created_at").eq("user_id",uid).eq("recipient_player_id",recipientId).eq("amount",String(amount)).in("status",["pending","unknown","processing"]).order("created_at",{ascending:false}).limit(1).maybeSingle();
-        let tx: { id: string; idempotency_key: string; status: string; created_at: string } | null = foundTx;
-        if (tx?.status === "unknown" || tx?.status === "processing") return json({error:"A previous transfer is still processing or has an uncertain result. Refresh your LagosLife wallet and contact support before retrying; this prevents a duplicate payment.",status:"unknown",transferId:tx.id},409);
+        const { data: activeTxs, error: activeTxError } = await supabase.from("money_sender_transfers").select("id,idempotency_key,status,created_at,recipient_player_id,amount").eq("user_id",uid).in("status",["pending","unknown","processing"]).order("created_at",{ascending:false});
+        if (activeTxError) throw activeTxError;
+        const txMatch = (activeTxs || []).find((item: any) => item.recipient_player_id === recipientId && String(item.amount) === String(amount));
+        let tx: { id: string; idempotency_key: string; status: string; created_at: string } | null = txMatch || null;
+        const unresolved = (activeTxs || [])[0];
+        if (unresolved && (unresolved.status === "unknown" || unresolved.status === "processing"))
+          return json({error:"A previous transfer is still processing or has an uncertain result. Check your LagosLife wallet and resolve that transfer before sending anything else. This prevents duplicate payments.",status:unresolved.status,transferId:unresolved.id},409);
+        if (unresolved?.status === "pending" && !tx)
+          return json({error:"A previous transfer is waiting for verification or retry. Complete that same transfer before starting another.",status:"pending",transferId:unresolved.id},409);
   
         // A pending record is a retry of the same idempotent transaction, not a new send.
         if (!tx) {
