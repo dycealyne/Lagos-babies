@@ -17,7 +17,6 @@ async function callMoneySender(body: Result): Promise<Result> {
   return data || {};
 }
 const money = (value: unknown) => value == null ? '—' : '₦' + Number(value).toLocaleString('en-NG', { maximumFractionDigits: 0 });
-const MAX_TRANSFER = 100_000_000_000;
 function parseAmount(value: string): number {
   const normalized = value.trim().replace(/,/g, '');
   const match = normalized.match(/^(\d+(?:\.\d+)?)\s*([BT])?$/i);
@@ -124,7 +123,6 @@ export default function MoneySender() {
             setCooldownSeconds(waitFor);
             for (let second=0; second<waitFor && !stopRunRef.current; second++) {
               await new Promise(resolve=>window.setTimeout(resolve,1000));
-              setCooldownSeconds(value=>Math.max(0,value-1));
             }
             if (stopRunRef.current) break;
             continue;
@@ -332,6 +330,9 @@ export default function MoneySender() {
               <div className="ms-progress-track"><div className="ms-progress-fill" style={{width:Math.min(100,Number(transferJob.confirmed_amount)/Number(transferJob.total_amount)*100)+'%'}}/></div>
               <div className="ms-progress-meta"><b>{Math.min(100,Math.round(Number(transferJob.confirmed_amount)/Number(transferJob.total_amount)*100))}%</b><span>{transferChunks.filter(chunk=>chunk.status==='succeeded').length} / {transferJob.chunk_count} chunks confirmed</span></div>
               <small className="ms-amount-help">Each chunk is capped at ₦100B. LagosLife's cooldown is respected between chunks.</small>
+              {transferJob.status==='running' && !transferRunning && (
+                <label className="ms-resume-pin">TRANSACTION PIN (IF REQUIRED)<input type="password" inputMode="numeric" maxLength={4} value={pin} onChange={e=>setPin(e.target.value)} placeholder="Enter PIN if required"/></label>
+              )}
               {transferJob.status==='running' && (
                 <div className="ms-progress-actions">
                   {!transferRunning && <button type="button" className="primary-btn" onClick={resumeTransfer} disabled={!!busy}>Resume transfer</button>}
