@@ -443,10 +443,12 @@ export default function MoneySender() {
               {['running','unknown'].includes(transferJob.status) && (
                 <div className="ms-progress-actions">
                   <button type="button" className="ms-secondary-btn" onClick={cancelAllPendingTransfers} disabled={!!busy || transferJob.cancel_requested}>{busy==='cancel-all'?'Cancelling all...':'Cancel all pending transactions'}</button>
-              {transferJob.status==='running' && (
-                <div className="ms-progress-actions">
-                  {!transferRunning && <button type="button" className="primary-btn" onClick={resumeTransfer} disabled={!!busy}>Resume transfer</button>}
-                  <button type="button" className="ms-secondary-btn" onClick={cancelTransfer} disabled={!!busy || transferJob.cancel_requested}>{busy==='cancel-transfer'?'Cancelling...':'Cancel remaining chunks'}</button>
+                  {transferJob.status==='running' && (
+                    <>
+                      {!transferRunning && <button type="button" className="primary-btn" onClick={resumeTransfer} disabled={!!busy}>Resume transfer</button>}
+                      <button type="button" className="ms-secondary-btn" onClick={cancelTransfer} disabled={!!busy || transferJob.cancel_requested}>{busy==='cancel-transfer'?'Cancelling...':'Cancel remaining chunks'}</button>
+                    </>
+                  )}
                 </div>
               )}
               {transferJob.status==='completed' && <small className="ms-amount-help">All chunks were confirmed successfully.</small>}
