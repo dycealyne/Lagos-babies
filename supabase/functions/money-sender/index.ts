@@ -216,7 +216,7 @@ Deno.serve(async req => {
         const unresolved = (activeTxs || [])[0];
         if (unresolved && (unresolved.status === "unknown" || unresolved.status === "processing"))
           return json({error:"A previous transfer is still processing or has an uncertain result. Check your LagosLife wallet and resolve that transfer before sending anything else. This prevents duplicate payments.",status:unresolved.status,transferId:unresolved.id},409);
-        if (unresolved?.status === "pending" && !tx)
+        if (unresolved?.status === "pending" && (!tx || unresolved.id !== tx.id))
           return json({error:"A previous transfer is waiting for verification or retry. Complete that same transfer before starting another.",status:"pending",transferId:unresolved.id},409);
   
         // A pending record is a retry of the same idempotent transaction, not a new send.
