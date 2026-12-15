@@ -1974,3 +1974,112 @@ body,.app-shell{background:var(--bg);color:#26352f}
 @media (prefers-reduced-motion: no-preference) {
   .side-nav button { transition: background .18s ease, color .18s ease; }
 }
+
+
+/* Bulk transfer tools and grouped receipt dropdown */
+.money-sender-page .ms-form textarea {
+  width: 100%;
+  min-height: 118px;
+  resize: vertical;
+  padding: 12px 13px;
+  border: 1px solid #cfe1e0;
+  border-radius: 9px;
+  outline: none;
+  background: #fbfefd;
+  color: #173b46;
+  font: 500 14px 'DM Sans', sans-serif;
+  line-height: 1.55;
+}
+.money-sender-page .ms-form textarea:focus {
+  border-color: #3a9aa0;
+  box-shadow: 0 0 0 3px #3a9aa01a;
+}
+.money-sender-page .ms-bulk-card,
+.money-sender-page .ms-bulk-receipts,
+.money-sender-page .ms-email-verification {
+  border-color: #cfe5e3;
+}
+.money-sender-page .ms-bulk-receipts details > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  cursor: pointer;
+  list-style: none;
+  color: #1e5865;
+}
+.money-sender-page .ms-bulk-receipts details > summary::-webkit-details-marker { display:none; }
+.money-sender-page .ms-bulk-receipts details > summary span:first-child {
+  display: grid;
+  gap: 4px;
+}
+.money-sender-page .ms-bulk-receipts details > summary b { font-size: 16px; }
+.money-sender-page .ms-bulk-receipts details > summary small {
+  color: #648087;
+  font-size: 11px;
+}
+.money-sender-page .ms-receipt-chevron {
+  color: #287f91;
+  font-size: 23px;
+  transition: transform .18s ease;
+}
+.money-sender-page details[open] .ms-receipt-chevron { transform: rotate(180deg); }
+.money-sender-page .ms-receipt-list {
+  display: grid;
+  gap: 14px;
+  margin-top: 16px;
+}
+.money-sender-page .ms-receipt-batch {
+  padding: 13px;
+  border: 1px solid #d7e9e6;
+  border-radius: 11px;
+  background: #f7fbfa;
+}
+.money-sender-page .ms-receipt-batch-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.money-sender-page .ms-receipt-batch-head > div { display:grid; gap:4px; }
+.money-sender-page .ms-receipt-batch-head b { color:#245d68; font-size:13px; }
+.money-sender-page .ms-receipt-batch-head small { color:#6b8589; font-size:10px; }
+.money-sender-page .ms-receipt-rows { display:grid; gap:7px; margin-top:12px; }
+.money-sender-page .ms-receipt-row {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto auto;
+  align-items:center;
+  gap:10px;
+  padding:8px 0;
+  border-top:1px solid #e2eeeb;
+  color:#315c65;
+  font-size:12px;
+}
+.money-sender-page .ms-receipt-row b { color:#205e68; font-variant-numeric:tabular-nums; }
+.money-sender-page .ms-receipt-row small { color:#6a8589; font-size:10px; text-transform:capitalize; }
+.money-sender-page .ms-receipt-total {
+  margin-top:10px;
+  padding-top:10px;
+  border-top:1px solid #d7e9e6;
+  color:#245d68;
+  font-size:12px;
+  font-weight:700;
+}
+.auth-tabs { background:#eaf4f3; }
+.auth-tabs button { color:#668087; }
+.auth-tabs button.active {
+  color:#1d6374;
+  background:#ffffff;
+  box-shadow:0 3px 12px #287f9118;
+}
+.side-nav button.active {
+  background:#e4f3f1;
+  color:#216b78;
+  border-left-color:#3a9aa0;
+}
+@media(max-width:600px) {
+  .money-sender-page .ms-receipt-batch-head { align-items:flex-start; flex-direction:column; }
+  .money-sender-page .ms-receipt-batch-head .ms-secondary-btn { width:100%; }
+  .money-sender-page .ms-receipt-row { grid-template-columns:minmax(0,1fr) auto; }
+  .money-sender-page .ms-receipt-row small { grid-column:1 / -1; }
+}
