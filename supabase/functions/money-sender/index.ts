@@ -494,9 +494,15 @@ Deno.serve(async req => {
         }
 
         const now = new Date().toISOString();
-        const { error: markError } = await supabase.from("money_sender_transfer_chunks")
-          .update({status:"processing",attempted_at:now,updated_at:now}).eq("id",next.id).eq("status","pending");
+        const { data: markedChunk, error: markError } = await supabase.from("money_sender_transfer_chunks")
+          .update({status:"processing",attempted_at:now,updated_at:now}).eq("id",next.id).eq("status","pending").select("id").maybeSingle();
         if (markError) throw markError;
+        if (!markedChunk) {
+          const { data: latestJob, error: latestJobError } = await supabase.from("money_sender_transfer_jobs")
+            .select("*").eq("id",jobId).eq("user_id",uid).single();
+          if (latestJobError) throw latestJobError;
+          return json({job:latestJob,done:true});
+        }
         let res: Response;
         try {
           res = await provider("/api/send",cookie,"POST",{to:job.recipient_player_id,amount:Number(next.amount),...(pin ? {pin}: {})},{"idempotency-key":next.idempotency_key});
