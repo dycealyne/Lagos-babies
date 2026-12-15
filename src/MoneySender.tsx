@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { supabase } from './supabase-client';
-import { ArrowDownLeft, ArrowUpRight, CheckCircle2, CircleAlert, Loader2, LockKeyhole, RefreshCw, WalletCards } from 'lucide-react';
+import { ArrowUpRight, CheckCircle2, CircleAlert, LockKeyhole, RefreshCw, WalletCards } from 'lucide-react';
 
 type Result = Record<string, any>;
 async function callMoneySender(body: Result): Promise<Result> {
@@ -26,7 +26,8 @@ export default function MoneySender() {
   const [busy, setBusy] = useState('');
   const [notice, setNotice] = useState('');
   const [noticeError, setNoticeError] = useState(false);
-  const [lastTransfer, setLastTransfer] = useState<Result | null>(null);\n  const [stepTwoFactor, setStepTwoFactor] = useState(false);\n  const [stepCode, setStepCode] = useState('');\n  const [pendingTransfer, setPendingTransfer] = useState<Result | null>(null);
+  const [lastTransfer, setLastTransfer] = useState<Result | null>(null);
+  const [stepTwoFactor, setStepTwoFactor] = useState(false);\n  const [stepCode, setStepCode] = useState('');\n  const [pendingTransfer, setPendingTransfer] = useState<Result | null>(null);
 
   async function refreshBalance() {
     setBusy('balance');
@@ -102,10 +103,9 @@ export default function MoneySender() {
     const parsed = Number(amount);
     if (!Number.isSafeInteger(parsed) || parsed <= 0) { setNotice('Enter a valid whole-number amount.'); setNoticeError(true); return; }
     if (!window.confirm('Send ' + money(parsed) + ' to @' + verifiedRecipient.username + ' from your real LagosLife wallet?')) return;
-    setBusy('send'); setLastTransfer(null);
+    setBusy('send');
     try {
       const result = await callMoneySender({ action: 'send', recipientId: verifiedRecipient.id, recipientUsername: verifiedRecipient.username, amount: parsed, pin });
-      setLastTransfer(result);
       setNotice('LagosLife confirmed the transfer to @' + verifiedRecipient.username + '.');
       setNoticeError(false); setAmount(''); setPin('');
       await refreshBalance();
@@ -143,7 +143,7 @@ export default function MoneySender() {
     setBusy('logout');
     try {
       await callMoneySender({ action: 'logout' });
-      setConnected(false); setBalance(null); setVerifiedRecipient(null); setLastTransfer(null);
+      setConnected(false); setBalance(null); setVerifiedRecipient(null);
       setNotice('LagosLife account disconnected from this device.'); setNoticeError(false);
     } catch (e: any) { setNotice(e.message || 'Could not disconnect account.'); setNoticeError(true); }
     finally { setBusy(''); }
