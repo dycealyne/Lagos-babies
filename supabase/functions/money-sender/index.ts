@@ -271,7 +271,7 @@ Deno.serve(async req => {
       const { data: inFlight, error: inFlightError } = await supabase.from("money_sender_transfer_chunks")
         .select("id").eq("job_id",jobId).eq("status","processing").limit(1);
       if (inFlightError) throw inFlightError;
-      const nextStatus = inFlight?.length ? "running" : "cancelled";
+      const nextStatus = job.status === "unknown" ? "unknown" : inFlight?.length ? "running" : "cancelled";
       const { error: updateJobError } = await supabase.from("money_sender_transfer_jobs")
         .update({cancel_requested:true,status:nextStatus,updated_at:now}).eq("id",jobId).eq("user_id",uid);
       if (updateJobError) throw updateJobError;
@@ -392,6 +392,10 @@ Deno.serve(async req => {
     }
 
     if (action === "send") {
+      const { data: activeJobs, error: activeJobsError } = await supabase.from("money_sender_transfer_jobs")
+        .select("id,status").eq("user_id",uid).in("status",["running","unknown"]).limit(1);
+      if (activeJobsError) throw activeJobsError;
+      if (activeJobs?.length) return json({error:"A chunked transfer is already active or awaiting a safety check.",transferId:activeJobs[0].id,status:activeJobs[0].status},409);
       const recipientId = String(input.recipientId || "");
       const recipientUsername = String(input.recipientUsername || "").trim();
       const amount = Number(input.amount);
