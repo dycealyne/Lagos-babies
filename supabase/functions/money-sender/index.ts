@@ -194,6 +194,202 @@ Deno.serve(async req => {
       return json({recipient:{username:match.username,id:match.id,name:match.name || null}});
     }
 
+    if (action === "start_transfer") {
+      const recipientId = String(input.recipientId || "");
+      const recipientUsername = String(input.recipientUsername || "").trim();
+      const amount = Number(input.amount);
+      if (!/^[a-f0-9]{20}$/i.test(recipientId) || !recipientUsername) return json({error:"Verify the recipient before sending."},400);
+      if (!Number.isSafeInteger(amount) || amount <= 0) return json({error:"Enter a valid positive whole-number amount."},400);
+
+      const { data: activeJobs, error: jobsError } = await supabase.from("money_sender_transfer_jobs")
+        .select("id,status").eq("user_id",uid).in("status",["running","unknown"]).order("created_at",{ascending:false}).limit(1);
+      if (jobsError) throw jobsError;
+      if (activeJobs?.length) return json({error:"You already have a transfer in progress or awaiting a safety check. Open that transfer before starting another.",transferId:activeJobs[0].id,status:activeJobs[0].status},409);
+
+      const { data: legacy, error: legacyError } = await supabase.from("money_sender_transfers")
+        .select("id,status").eq("user_id",uid).in("status",["pending","processing","unknown"]).limit(1);
+      if (legacyError) throw legacyError;
+      if (legacy?.length) return json({error:"A previous transfer needs to be resolved before starting another.",transferId:legacy[0].id,status:legacy[0].status},409);
+
+      const chunkCount = Math.ceil(amount / MAX_CHUNK);
+      const { data: job, error: createJobError } = await supabase.from("money_sender_transfer_jobs").insert({
+        user_id:uid,recipient_username:recipientUsername,recipient_player_id:recipientId,
+        total_amount:String(amount),chunk_count:chunkCount,status:"running"
+      }).select("id,user_id,recipient_username,recipient_player_id,total_amount,chunk_count,confirmed_amount,status,cancel_requested,created_at,updated_at").single();
+      if (createJobError) throw createJobError;
+      const chunks = Array.from({length:chunkCount},(_,i)=>({
+        job_id:job.id,user_id:uid,chunk_index:i+1,
+        amount:String(Math.min(MAX_CHUNK,amount-i*MAX_CHUNK)),
+        idempotency_key:crypto.randomUUID(),status:"pending"
+      }));
+      const { error: chunksError } = await supabase.from("money_sender_transfer_chunks").insert(chunks);
+      if (chunksError) {
+        await supabase.from("money_sender_transfer_jobs").update({status:"failed",updated_at:new Date().toISOString()}).eq("id",job.id);
+        throw chunksError;
+      }
+      return json({job,chunkCount,chunkAmountLimit:MAX_CHUNK});
+    }
+
+    if (action === "active_transfer") {
+      const { data, error } = await supabase.from("money_sender_transfer_jobs")
+        .select("id,user_id,recipient_username,recipient_player_id,total_amount,chunk_count,confirmed_amount,status,cancel_requested,created_at,updated_at")
+        .eq("user_id",uid).in("status",["running","unknown"]).order("created_at",{ascending:false}).limit(1).maybeSingle();
+      if (error) throw error;
+      if (!data) return json({job:null,chunks:[]});
+      const { data: chunks, error: chunksError } = await supabase.from("money_sender_transfer_chunks")
+        .select("id,chunk_index,amount,status,attempted_at,completed_at").eq("job_id",data.id).order("chunk_index");
+      if (chunksError) throw chunksError;
+      return json({job:data,chunks:chunks || []});
+    }
+
+    if (action === "transfer_status") {
+      const jobId = String(input.transferId || "");
+      const { data: job, error } = await supabase.from("money_sender_transfer_jobs")
+        .select("id,user_id,recipient_username,recipient_player_id,total_amount,chunk_count,confirmed_amount,status,cancel_requested,created_at,updated_at")
+        .eq("id",jobId).eq("user_id",uid).maybeSingle();
+      if (error) throw error;
+      if (!job) return json({error:"Transfer record not found."},404);
+      const { data: chunks, error: chunksError } = await supabase.from("money_sender_transfer_chunks")
+        .select("id,chunk_index,amount,status,attempted_at,completed_at").eq("job_id",job.id).order("chunk_index");
+      if (chunksError) throw chunksError;
+      return json({job,chunks:chunks || []});
+    }
+
+    if (action === "cancel_transfer") {
+      const jobId = String(input.transferId || "");
+      const { data: job, error } = await supabase.from("money_sender_transfer_jobs")
+        .select("id,status,cancel_requested").eq("id",jobId).eq("user_id",uid).maybeSingle();
+      if (error) throw error;
+      if (!job) return json({error:"Transfer record not found."},404);
+      if (job.status === "completed" || job.status === "cancelled" || job.status === "failed")
+        return json({error:"This transfer is already finished.",status:job.status},409);
+      const now = new Date().toISOString();
+      const { error: cancelChunksError } = await supabase.from("money_sender_transfer_chunks")
+        .update({status:"cancelled",updated_at:now}).eq("job_id",jobId).eq("status","pending");
+      if (cancelChunksError) throw cancelChunksError;
+      const { data: inFlight, error: inFlightError } = await supabase.from("money_sender_transfer_chunks")
+        .select("id").eq("job_id",jobId).eq("status","processing").limit(1);
+      if (inFlightError) throw inFlightError;
+      const nextStatus = inFlight?.length ? "running" : "cancelled";
+      const { error: updateJobError } = await supabase.from("money_sender_transfer_jobs")
+        .update({cancel_requested:true,status:nextStatus,updated_at:now}).eq("id",jobId).eq("user_id",uid);
+      if (updateJobError) throw updateJobError;
+      return json({cancelRequested:true,status:nextStatus,message:inFlight?.length ? "Cancellation requested. The current provider request will be allowed to finish; no later chunks will be sent." : "Remaining chunks cancelled. Already completed chunks remain sent."});
+    }
+
+    if (action === "process_transfer_chunk") {
+      const jobId = String(input.transferId || "");
+      const pin = String(input.pin || "");
+      if (pin && !/^\\d{4}$/.test(pin)) return json({error:"Transaction PIN must contain 4 digits."},400);
+      const lockToken = crypto.randomUUID();
+      const { data: lockAcquired, error: lockError } = await supabase.rpc("acquire_money_sender_send_lock", { p_user_id: uid, p_token: lockToken });
+      if (lockError) throw lockError;
+      if (!lockAcquired) return json({error:"Another transfer from this LagosLife account is being processed. Please wait.",status:"busy"},409);
+      try {
+        const { data: job, error: jobError } = await supabase.from("money_sender_transfer_jobs")
+          .select("*").eq("id",jobId).eq("user_id",uid).maybeSingle();
+        if (jobError) throw jobError;
+        if (!job) return json({error:"Transfer record not found."},404);
+        if (job.status === "completed" || job.status === "cancelled" || job.status === "failed" || job.status === "unknown")
+          return json({job,status:job.status,done:true});
+        if (job.cancel_requested) {
+          await supabase.from("money_sender_transfer_chunks").update({status:"cancelled",updated_at:new Date().toISOString()}).eq("job_id",jobId).eq("status","pending");
+          const { data: refreshed, error: refreshError } = await supabase.from("money_sender_transfer_jobs").update({status:"cancelled",updated_at:new Date().toISOString()}).eq("id",jobId).eq("user_id",uid).select("*").single();
+          if (refreshError) throw refreshError;
+          return json({job:refreshed,done:true});
+        }
+
+        const { data: blockedLegacy, error: blockedError } = await supabase.from("money_sender_transfers")
+          .select("id,status").eq("user_id",uid).in("status",["pending","processing","unknown"]).limit(1);
+        if (blockedError) throw blockedError;
+        if (blockedLegacy?.length) return json({error:"A previous single transfer needs to be resolved first.",status:blockedLegacy[0].status},409);
+
+        const { data: chunks, error: chunksError } = await supabase.from("money_sender_transfer_chunks")
+          .select("*").eq("job_id",jobId).order("chunk_index");
+        if (chunksError) throw chunksError;
+        const unresolved = (chunks || []).find((c:any)=>c.status==="processing" || c.status==="unknown");
+        if (unresolved) {
+          if (unresolved.status === "processing") {
+            await supabase.from("money_sender_transfer_chunks").update({status:"unknown",updated_at:new Date().toISOString(),provider_response:{message:"A prior request did not reach a confirmed response. Do not resend this chunk."}}).eq("id",unresolved.id).eq("status","processing");
+            await supabase.from("money_sender_transfer_jobs").update({status:"unknown",updated_at:new Date().toISOString()}).eq("id",jobId);
+          }
+          return json({error:"A chunk has an uncertain result. Do not retry it or start another transfer until its LagosLife wallet/ledger result is checked.",status:"unknown",done:true},409);
+        }
+        const next = (chunks || []).find((c:any)=>c.status==="pending");
+        if (!next) {
+          const { data: finished, error: finishError } = await supabase.from("money_sender_transfer_jobs").update({status:"completed",updated_at:new Date().toISOString()}).eq("id",jobId).select("*").single();
+          if (finishError) throw finishError;
+          return json({job:finished,done:true});
+        }
+
+        const { data: lastChunk, error: lastChunkError } = await supabase.from("money_sender_transfer_chunks")
+          .select("attempted_at").eq("user_id",uid).not("attempted_at","is",null).order("attempted_at",{ascending:false}).limit(1).maybeSingle();
+        if (lastChunkError) throw lastChunkError;
+        const { data: lastLegacy, error: lastLegacyError } = await supabase.from("money_sender_transfers")
+          .select("created_at").eq("user_id",uid).order("created_at",{ascending:false}).limit(1).maybeSingle();
+        if (lastLegacyError) throw lastLegacyError;
+        const lastAttempt = Math.max(lastChunk?.attempted_at ? new Date(lastChunk.attempted_at).getTime() : 0,lastLegacy?.created_at ? new Date(lastLegacy.created_at).getTime() : 0);
+        const elapsed = Date.now()-lastAttempt;
+        if (lastAttempt && elapsed < COOLDOWN_MS) {
+          const retryIn = Math.ceil((COOLDOWN_MS-elapsed)/1000);
+          return json({error:"Please wait before the next chunk is sent.",retryIn,status:"cooldown",job},429);
+        }
+
+        const now = new Date().toISOString();
+        const { error: markError } = await supabase.from("money_sender_transfer_chunks")
+          .update({status:"processing",attempted_at:now,updated_at:now}).eq("id",next.id).eq("status","pending");
+        if (markError) throw markError;
+        let res: Response;
+        try {
+          res = await provider("/api/send",cookie,"POST",{to:job.recipient_player_id,amount:Number(next.amount),...(pin ? {pin}: {})},{"idempotency-key":next.idempotency_key});
+        } catch {
+          await supabase.from("money_sender_transfer_chunks").update({status:"unknown",provider_response:{message:"Network outcome uncertain; do not retry this chunk."},updated_at:new Date().toISOString()}).eq("id",next.id);
+          await supabase.from("money_sender_transfer_jobs").update({status:"unknown",updated_at:new Date().toISOString()}).eq("id",jobId);
+          return json({error:"Connection interrupted while LagosLife processed this chunk. Its result is uncertain; do not resend it.",status:"unknown",done:true},503);
+        }
+        const data = await readJson(res);
+        const requiresStep = /two-step|2fa|verification|challenge/i.test(String(data.error || data.message || ""));
+        if (requiresStep) {
+          await supabase.from("money_sender_transfer_chunks").update({status:"pending",provider_response:{message:"Additional LagosLife verification required."},updated_at:new Date().toISOString()}).eq("id",next.id);
+          return json({error:"LagosLife requires an additional verification code before this chunk can continue.",requiresStepTwoFactor:true,retryIn:31},403);
+        }
+        if (res.status === 429) {
+          const rawWait = Number(data.retryIn || data.wait || data.retryAfter || data.cooldown || 31);
+          const retryIn = Math.max(31,rawWait > 0 ? Math.ceil(rawWait < 120 ? rawWait : rawWait/1000) : 31);
+          await supabase.from("money_sender_transfer_chunks").update({status:"pending",provider_response:data,updated_at:new Date().toISOString()}).eq("id",next.id);
+          return json({error:data.error || "LagosLife is rate limiting transfers.",retryIn,status:"cooldown",job},429);
+        }
+        if (res.status === 200) {
+          const confirmed = Number(job.confirmed_amount)+Number(next.amount);
+          const isLast = Number(next.chunk_index) === Number(job.chunk_count);
+          const { error: successChunkError } = await supabase.from("money_sender_transfer_chunks")
+            .update({status:"succeeded",provider_response:data,completed_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",next.id);
+          if (successChunkError) throw successChunkError;
+          const { data: latestJob, error: latestError } = await supabase.from("money_sender_transfer_jobs")
+            .select("cancel_requested").eq("id",jobId).eq("user_id",uid).single();
+          if (latestError) throw latestError;
+          const cancelled = Boolean(latestJob.cancel_requested);
+          if (cancelled) await supabase.from("money_sender_transfer_chunks").update({status:"cancelled",updated_at:new Date().toISOString()}).eq("job_id",jobId).eq("status","pending");
+          const nextStatus = cancelled ? "cancelled" : isLast ? "completed" : "running";
+          const { data: updatedJob, error: updateError } = await supabase.from("money_sender_transfer_jobs")
+            .update({confirmed_amount:String(confirmed),status:nextStatus,updated_at:new Date().toISOString()})
+            .eq("id",jobId).eq("user_id",uid).select("*").single();
+          if (updateError) throw updateError;
+          const { data: updatedChunks, error: updatedChunksError } = await supabase.from("money_sender_transfer_chunks")
+            .select("id,chunk_index,amount,status,attempted_at,completed_at").eq("job_id",jobId).order("chunk_index");
+          if (updatedChunksError) throw updatedChunksError;
+          return json({job:updatedJob,chunks:updatedChunks || [],chunkSent:true,done:nextStatus!=="running"});
+        }
+        const finalStatus = res.status >= 500 ? "unknown" : "failed";
+        await supabase.from("money_sender_transfer_chunks").update({status:finalStatus,provider_response:data,updated_at:new Date().toISOString()}).eq("id",next.id);
+        await supabase.from("money_sender_transfer_jobs").update({status:finalStatus,updated_at:new Date().toISOString()}).eq("id",jobId);
+        return json({error:data.error || "LagosLife did not confirm this chunk.",status:finalStatus,done:true},res.status);
+      } finally {
+        const { error: releaseError } = await supabase.rpc("release_money_sender_send_lock", { p_user_id: uid, p_token: lockToken });
+        if (releaseError) console.error("Could not release Money Sender send lock", releaseError.message);
+      }
+    }
+
     if (action === "send") {
       const recipientId = String(input.recipientId || "");
       const recipientUsername = String(input.recipientUsername || "").trim();
