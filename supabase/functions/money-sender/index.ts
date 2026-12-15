@@ -195,12 +195,58 @@ Deno.serve(async req => {
       return json({recipient:{username:match.username,id:match.id,name:match.name || null}});
     }
 
+    if (action === "email_verification_status") {
+      const { data, error } = await supabase.from("money_sender_email_verifications").select("verified_at").eq("user_id",uid).maybeSingle();
+      if (error) throw error;
+      return json({ verified: Boolean(data?.verified_at) });
+    }
+
+    if (action === "send_first_transfer_email_code") {
+      const { data: authData, error: authError } = await supabase.auth.admin.getUserById(uid);
+      if (authError || !authData?.user?.email || !authData.user.email_confirmed_at) return json({error:"Please confirm your Lagos Babies email address first."},400);
+      const { data: existing, error: existingError } = await supabase.from("money_sender_email_verifications").select("verified_at,last_sent_at").eq("user_id",uid).maybeSingle();
+      if (existingError) throw existingError;
+      if (existing?.verified_at) return json({verified:true});
+      if (existing?.last_sent_at && Date.now()-new Date(existing.last_sent_at).getTime()<60000) return json({error:"Please wait 60 seconds before requesting another code."},429);
+      const apiKey = Deno.env.get("RESEND_API_KEY");
+      if (!apiKey) return json({error:"Email verification is not configured yet. Please contact the site administrator."},503);
+      const codeValue = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6,"0");
+      const secret = Deno.env.get("MONEY_SENDER_ENCRYPTION_KEY") || "";
+      const hashBytes = await crypto.subtle.digest("SHA-256",new TextEncoder().encode(secret+uid+codeValue));
+      const codeHash = Array.from(new Uint8Array(hashBytes)).map(x=>x.toString(16).padStart(2,"0")).join("");
+      const { error: saveError } = await supabase.from("money_sender_email_verifications").upsert({user_id:uid,pending_code_hash:codeHash,pending_expires_at:new Date(Date.now()+600000).toISOString(),attempts:0,last_sent_at:new Date().toISOString()},{onConflict:"user_id"});
+      if (saveError) throw saveError;
+      const mail = await fetch("https://api.resend.com/emails",{method:"POST",headers:{Authorization:"Bearer "+apiKey,"Content-Type":"application/json"},body:JSON.stringify({from:"Lagos Babies <no-reply@lagos-babies.com.ng>",to:[authData.user.email],subject:"Your Money Sender verification code",html:"<p>Your one-time Money Sender verification code is:</p><h1>"+codeValue+"</h1><p>It expires in 10 minutes. Ignore this email if you did not request it.</p>"})});
+      if (!mail.ok) { await supabase.from("money_sender_email_verifications").update({pending_code_hash:null,pending_expires_at:null}).eq("user_id",uid); return json({error:"Could not send the verification email. Please try again later."},502); }
+      return json({sent:true});
+    }
+
+    if (action === "verify_first_transfer_email_code") {
+      const supplied = String(input.code || "");
+      if (!/^\\d{6}$/.test(supplied)) return json({error:"Enter the 6-digit email code."},400);
+      const { data: row, error } = await supabase.from("money_sender_email_verifications").select("*").eq("user_id",uid).maybeSingle();
+      if (error) throw error;
+      if (row?.verified_at) return json({verified:true});
+      if (!row?.pending_code_hash || !row.pending_expires_at || new Date(row.pending_expires_at).getTime()<Date.now()) return json({error:"The code has expired. Request a new one."},400);
+      if (Number(row.attempts)>=5) return json({error:"Too many incorrect attempts. Request a new code later."},429);
+      const secret = Deno.env.get("MONEY_SENDER_ENCRYPTION_KEY") || "";
+      const hashBytes = await crypto.subtle.digest("SHA-256",new TextEncoder().encode(secret+uid+supplied));
+      const suppliedHash = Array.from(new Uint8Array(hashBytes)).map(x=>x.toString(16).padStart(2,"0")).join("");
+      if (suppliedHash!==row.pending_code_hash) { await supabase.from("money_sender_email_verifications").update({attempts:Number(row.attempts)+1}).eq("user_id",uid); return json({error:"Incorrect code. Please try again."},400); }
+      const { error: updateError } = await supabase.from("money_sender_email_verifications").update({verified_at:new Date().toISOString(),pending_code_hash:null,pending_expires_at:null,attempts:0}).eq("user_id",uid);
+      if (updateError) throw updateError;
+      return json({verified:true});
+    }
+
     if (action === "start_transfer") {
       const recipientId = String(input.recipientId || "");
       const recipientUsername = String(input.recipientUsername || "").trim();
       const amount = Number(input.amount);
       if (!/^[a-f0-9]{20}$/i.test(recipientId) || !recipientUsername) return json({error:"Verify the recipient before sending."},400);
       if (!Number.isSafeInteger(amount) || amount <= 0) return json({error:"Enter a valid positive whole-number amount."},400);
+      const { data: emailGate, error: emailGateError } = await supabase.from("money_sender_email_verifications").select("verified_at").eq("user_id",uid).maybeSingle();
+      if (emailGateError) throw emailGateError;
+      if (!emailGate?.verified_at) return json({error:"Verify your Lagos Babies email before your first Money Sender transfer.",requiresEmailVerification:true},403);
 
       const { data: activeJobs, error: jobsError } = await supabase.from("money_sender_transfer_jobs")
         .select("id,status").eq("user_id",uid).in("status",["running","unknown"]).order("created_at",{ascending:false}).limit(1);
