@@ -224,7 +224,7 @@ Deno.serve(async req => {
 
     if (action === "verify_first_transfer_email_code") {
       const supplied = String(input.code || "");
-      if (!/^\\d{6}$/.test(supplied)) return json({error:"Enter the 6-digit email code."},400);
+      if (!/^\d{6}$/.test(supplied)) return json({error:"Enter the 6-digit email code."},400);
       const { data: row, error } = await supabase.from("money_sender_email_verifications").select("*").eq("user_id",uid).maybeSingle();
       if (error) throw error;
       if (row?.verified_at) return json({verified:true});
