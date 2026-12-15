@@ -36,6 +36,20 @@ export default function MoneySender() {
   const [stepTwoFactor, setStepTwoFactor] = useState(false);
   const [stepCode, setStepCode] = useState('');
   const [pendingTransfer, setPendingTransfer] = useState<Result | null>(null);
+  const [cooldownSeconds, setCooldownSeconds] = useState(0);
+
+  useEffect(() => {
+    if (cooldownSeconds <= 0) return;
+    const timer = window.setTimeout(() => setCooldownSeconds(value => Math.max(0, value - 1)), 1000);
+    return () => window.clearTimeout(timer);
+  }, [cooldownSeconds]);
+
+  useEffect(() => {
+    if (cooldownSeconds === 0 && notice.startsWith('Please wait ')) {
+      setNotice('');
+      setNoticeError(false);
+    }
+  }, [cooldownSeconds, notice]);
 
   async function refreshBalance() {
     setBusy('balance');
@@ -108,7 +122,7 @@ export default function MoneySender() {
   async function sendMoney(e: React.FormEvent) {
     e.preventDefault();
     if (!verifiedRecipient) return;
-    const parsed = Number(amount);
+    const parsed = Number(amount.replace(/,/g, ''));
     if (!Number.isSafeInteger(parsed) || parsed <= 0) { setNotice('Enter a valid whole-number amount.'); setNoticeError(true); return; }
     if (!window.confirm('Send ' + money(parsed) + ' to @' + verifiedRecipient.username + ' from your real LagosLife wallet?')) return;
     setBusy('send');
@@ -118,7 +132,11 @@ export default function MoneySender() {
       setNoticeError(false); setAmount(''); setPin('');
       await refreshBalance();
     } catch (e: any) {
-      if (e.requiresStepTwoFactor) {
+      if (e.retryIn) {
+        setCooldownSeconds(Number(e.retryIn));
+        setNotice('Please wait ' + Number(e.retryIn) + ' seconds between transfers from this LagosLife account.');
+        setNoticeError(true);
+      } else if (e.requiresStepTwoFactor) {
         setPendingTransfer({ recipientId:verifiedRecipient.id, recipientUsername:verifiedRecipient.username, amount:parsed, pin });
         setStepTwoFactor(true);
         setNotice('LagosLife needs an extra verification code. The transfer is waiting and has not been confirmed.');
@@ -195,7 +213,10 @@ export default function MoneySender() {
             {verifiedRecipient && (
               <form className="ms-form ms-transfer-form" onSubmit={sendMoney}>
                 <div className="ms-recipient"><CheckCircle2 size={18}/><div><b>@{verifiedRecipient.username}</b><small>Verified LagosLife player</small></div></div>
-                <label>AMOUNT TO SEND (₦)<input type="number" min="1" max="100000000000" step="1" value={amount} onChange={e=>setAmount(e.target.value)} placeholder="Enter amount" required/></label>
+                <label>AMOUNT TO SEND (₦)<input type="text" inputMode="numeric" maxLength={12} value={amount ? Number(amount).toLocaleString('en-NG') : ''} onChange={e=>setAmount(e.target.value.replace(/\D/g,''))} placeholder="Enter amount" required/></label>
+                <div className="ms-amount-presets" aria-label="Quick amount selection">
+                  {[1000,5000,10000,50000,100000].map(value=><button type="button" key={value} className={amount===String(value)?'active':''} onClick={()=>setAmount(String(value))}>₦{value.toLocaleString('en-NG')}</button>)}
+                </div>
                 <label>TRANSACTION PIN (IF REQUIRED)<input type="password" inputMode="numeric" maxLength={4} value={pin} onChange={e=>setPin(e.target.value.replace(/\D/g,'').slice(0,4))} placeholder="4-digit PIN"/></label>
                 <button className="primary-btn" disabled={busy==='send'}>{busy==='send'?'Processing transfer...':'Confirm & send money'}</button>
               </form>
@@ -211,7 +232,7 @@ export default function MoneySender() {
           <div className="ms-card ms-disconnect"><div><b>LagosLife account connected</b><small>Disconnect when you finish using Money Sender.</small></div><button className="ms-secondary-btn" onClick={disconnect} disabled={!!busy}>{busy==='logout'?'Disconnecting...':'Disconnect'}</button></div>
         </>
       )}
-      {notice && <div className={'ms-notice '+(noticeError?'error':'')}><span>{noticeError?<CircleAlert size={17}/>:<CheckCircle2 size={17}/>}</span>{notice}</div>}
+      {notice && <div className={'ms-notice '+(noticeError?'error':'')}><span>{noticeError?<CircleAlert size={17}/>:<CheckCircle2 size={17}/>}</span>{cooldownSeconds>0 && notice.startsWith('Please wait ') ? `Please wait ${cooldownSeconds}s before sending again from this LagosLife account.` : notice}</div>}
       <p className="money-sender-note">Transfers affect your real LagosLife game balance, not Lagos Babies points. Always verify the recipient and amount before confirming. Never share your LagosLife password, PIN or verification code with anyone.</p>
     </section>
   );
