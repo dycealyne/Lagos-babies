@@ -19,9 +19,11 @@ async function callMoneySender(body: Result): Promise<Result> {
 const money = (value: unknown) => value == null ? '—' : '₦' + Number(value).toLocaleString('en-NG', { maximumFractionDigits: 0 });
 const MAX_TRANSFER = 100_000_000_000;
 function parseAmount(value: string): number {
-  const match = value.trim().replace(/,/g, '').match(/^(\\d+(?:\\.\\d+)?)\\s*([BT])?$/i);
+  const normalized = value.trim().replace(/,/g, '');
+  const match = normalized.match(/^(\d+(?:\.\d+)?)\s*([BT])?$/i);
   if (!match) return NaN;
-  const multiplier = match[2]?.toUpperCase() === 'T' ? 1_000_000_000_000 : match[2]?.toUpperCase() === 'B' ? 1_000_000_000 : 1;
+  const suffix = match[2]?.toUpperCase();
+  const multiplier = suffix === 'T' ? 1_000_000_000_000 : suffix === 'B' ? 1_000_000_000 : 1;
   const parsed = Number(match[1]) * multiplier;
   return Number.isSafeInteger(parsed) ? parsed : NaN;
 }
@@ -131,7 +133,8 @@ export default function MoneySender() {
     e.preventDefault();
     if (!verifiedRecipient) return;
     const parsed = parseAmount(amount);
-    if (!Number.isSafeInteger(parsed) || parsed <= 0) { setNotice('Enter a valid whole-number amount.'); setNoticeError(true); return; }
+    if (!Number.isSafeInteger(parsed) || parsed <= 0) { setNotice('Enter a valid whole-number amount. Use values such as 1B, 50B or 1T.'); setNoticeError(true); return; }
+    if (parsed > MAX_TRANSFER) { setNotice('Large transfers are not enabled yet. The maximum supported amount per transfer is ₦100 billion.'); setNoticeError(true); return; }
     if (!window.confirm('Send ' + money(parsed) + ' to @' + verifiedRecipient.username + ' from your real LagosLife wallet?')) return;
     setBusy('send');
     try {
@@ -162,7 +165,6 @@ export default function MoneySender() {
     try {
       await callMoneySender({ action:'elevate_2fa', code:stepCode });
       await callMoneySender({ action:'send', ...pendingTransfer });
-      
       setStepTwoFactor(false); setStepCode(''); setPendingTransfer(null);
       setNotice('LagosLife confirmed the transfer to @' + pendingTransfer.recipientUsername + '.');
       setNoticeError(false); setAmount(''); setPin('');
@@ -221,12 +223,11 @@ export default function MoneySender() {
             {verifiedRecipient && (
               <form className="ms-form ms-transfer-form" onSubmit={sendMoney}>
                 <div className="ms-recipient"><CheckCircle2 size={18}/><div><b>@{verifiedRecipient.username}</b><small>Verified LagosLife player</small></div></div>
-                <label>AMOUNT TO SEND (₦)<input type="text" inputMode="text" maxLength={16} value={amount} onChange={e=>setAmount(e.target.value.toUpperCase().replace(/[^0-9.BT]/g,''))} placeholder="e.g. 50B or 1T" required/></label>
-                <div className="ms-amount-presets" aria-label="Quick amount selection">
-                  {['50B','100B','500B','1T','2T'].map(value=><button type="button" key={value} className={amount===value?'active':''} onClick={()=>setAmount(value)}>{value}</button>)}
+                <label>AMOUNT TO SEND (₦)<input type="text" inputMode="text" value={amount} onChange={e=>setAmount(e.target.value.toUpperCase().replace(/[^0-9.BT,]/g,''))} placeholder="e.g. 1B, 50B or 1T" required/></label>
+                <div className="ms-amount-presets" aria-label="Suggested amounts">
+                  {['1B','50B','100B','500B','1T','2T'].map(value=><button type="button" key={value} className={amount===value?'active':''} onClick={()=>setAmount(value)}>{value}</button>)}
                 </div>
-                <small className="ms-amount-help">B = billion · T = trillion. Example: 1B = ₦1,000,000,000.</small>
-                {Number.isFinite(parseAmount(amount)) && parseAmount(amount)>MAX_TRANSFER && <div className="ms-limit-note">₦{parseAmount(amount).toLocaleString('en-NG')} is above LagosLife's current ₦100 billion per-transfer limit. This amount cannot be sent yet.</div>}
+                <small className="ms-amount-help">Suggestions only. Enter any positive whole-number amount. B = billion · T = trillion.</small>
                 <label>TRANSACTION PIN (IF REQUIRED)<input type="password" inputMode="numeric" maxLength={4} value={pin} onChange={e=>setPin(e.target.value.replace(/\D/g,'').slice(0,4))} placeholder="4-digit PIN"/></label>
                 <button className="primary-btn" disabled={busy==='send'}>{busy==='send'?'Processing transfer...':'Confirm & send money'}</button>
               </form>
