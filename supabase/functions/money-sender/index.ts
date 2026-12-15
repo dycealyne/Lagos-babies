@@ -204,13 +204,16 @@ Deno.serve(async req => {
       if (amount > MAX_CHUNK) return json({error:"Transfers are limited to ₦100 billion per request."},400);
       if (pin && !/^\d{4}$/.test(pin)) return json({error:"Transaction PIN must contain 4 digits."},400);
 
-      const last = await supabase.from("money_sender_transfers").select("created_at").eq("user_id",uid).order("created_at",{ascending:false}).limit(1).maybeSingle();
-      if (last.error) throw last.error;
-      if (last.data && Date.now()-new Date(last.data.created_at).getTime() < COOLDOWN_MS)
-        return json({error:"Please wait 30.5 seconds between transfers from this LagosLife account.",retryIn:Math.ceil((COOLDOWN_MS-(Date.now()-new Date(last.data.created_at).getTime()))/1000)},429);
-
-      let { data: tx } = await supabase.from("money_sender_transfers").select("id,idempotency_key,status").eq("user_id",uid).eq("recipient_player_id",recipientId).eq("amount",String(amount)).in("status",["pending","unknown"]).order("created_at",{ascending:false}).limit(1).maybeSingle();
+      let { data: tx } = await supabase.from("money_sender_transfers").select("id,idempotency_key,status,created_at").eq("user_id",uid).eq("recipient_player_id",recipientId).eq("amount",String(amount)).in("status",["pending","unknown"]).order("created_at",{ascending:false}).limit(1).maybeSingle();
       if (tx?.status === "unknown") return json({error:"A previous transfer has an uncertain result. Refresh your LagosLife wallet and contact support before retrying; this prevents a duplicate payment.",status:"unknown",transferId:tx.id},409);
+
+      // A pending record is a retry of the same idempotent transaction, not a new send.
+      if (!tx) {
+        const last = await supabase.from("money_sender_transfers").select("created_at").eq("user_id",uid).order("created_at",{ascending:false}).limit(1).maybeSingle();
+        if (last.error) throw last.error;
+        if (last.data && Date.now()-new Date(last.data.created_at).getTime() < COOLDOWN_MS)
+          return json({error:"Please wait 30.5 seconds between transfers from this LagosLife account.",retryIn:Math.ceil((COOLDOWN_MS-(Date.now()-new Date(last.data.created_at).getTime()))/1000)},429);
+      }
       if (!tx) {
         const idempotencyKey = crypto.randomUUID();
         const { data: created, error: txError } = await supabase.from("money_sender_transfers").insert({
@@ -229,6 +232,12 @@ Deno.serve(async req => {
       if (requiresStep) {
         await supabase.from("money_sender_transfers").update({status:"pending",provider_response:{message:"Additional LagosLife verification required."},updated_at:new Date().toISOString()}).eq("id",tx.id);
         return json({sent:false,requiresStepTwoFactor:true,transferId:tx.id,error:"LagosLife requires an additional verification code before this transfer can continue."},403);
+      }
+      if (res.status === 429) {
+        const rawWait = Number(data.retryIn || data.wait || data.retryAfter || data.cooldown || 31);
+        const retryIn = rawWait > 0 ? Math.ceil(rawWait < 120 ? rawWait : rawWait / 1000) : 31;
+        await supabase.from("money_sender_transfers").update({status:"pending",provider_response:data,updated_at:new Date().toISOString()}).eq("id",tx.id);
+        return json({sent:false,transferId:tx.id,retryIn:Math.max(31,retryIn),error:data.error || "LagosLife is rate limiting transfers. Wait before retrying."},429);
       }
       const status = res.status === 200 ? "succeeded" : (res.status >= 500 ? "unknown" : "failed");
       await supabase.from("money_sender_transfers").update({status,provider_response:data,updated_at:new Date().toISOString()}).eq("id",tx.id);
