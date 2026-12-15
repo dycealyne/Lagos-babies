@@ -70,7 +70,7 @@ async function userId(req: Request) {
 async function provider(path: string, cookie: string, method = "GET", body?: unknown, extra: Record<string,string> = {}) {
   const headers: Record<string,string> = {
     accept:"*/*", "content-type":"application/json", origin:BASE, referer:BASE + "/", cookie,
-    "user-agent":"LagosBabies-MoneySender/1.0",
+    "user-agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36",
     ...extra,
   };
   return fetch(BASE + path, { method, headers, ...(body === undefined ? {} : { body:JSON.stringify(body) }), redirect:"manual" });
@@ -113,7 +113,7 @@ Deno.serve(async req => {
       const password = String(input.password || "");
       if (!username || !password || password.length > 512) return json({error:"Enter your LagosLife username and password."},400);
       const res = await fetch(BASE + "/api/auth/login", {
-        method:"POST", headers:{accept:"*/*","content-type":"application/json",origin:BASE,referer:BASE+"/","user-agent":"LagosBabies-MoneySender/1.0"},
+        method:"POST", headers:{accept:"*/*","content-type":"application/json",origin:BASE,referer:BASE+"/","user-agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36"},
         body:JSON.stringify({username,password}), redirect:"manual",
       });
       const data = await readJson(res);
@@ -150,6 +150,19 @@ Deno.serve(async req => {
       if (!verify.ok || !me.user) return json({error:"LagosLife session verification failed after 2FA."},502);
       await saveSession(uid,cookie);
       return json({authenticated:true,user:me.user});
+    }
+
+    if (action === "elevate_2fa") {
+      const code = String(input.code || "").trim();
+      if (!/^\\d{6}$/.test(code)) return json({error:"Enter the 6-digit LagosLife verification code."},400);
+      let cookie = await cookieFor(uid);
+      if (!cookie) return json({error:"Connect your LagosLife account first."},401);
+      const res = await provider("/api/auth/2fa",cookie,"POST",{action:"step",code});
+      const data = await readJson(res);
+      cookie = mergeCookies(cookie,cleanCookieParts(res.headers));
+      if (!res.ok) return json({error:data.error || "LagosLife two-step verification failed."},res.status);
+      await saveSession(uid,cookie);
+      return json({elevated:true});
     }
 
     if (action === "logout") {
@@ -191,20 +204,32 @@ Deno.serve(async req => {
       if (amount > MAX_CHUNK) return json({error:"Transfers are limited to ₦100 billion per request."},400);
       if (pin && !/^\d{4}$/.test(pin)) return json({error:"Transaction PIN must contain 4 digits."},400);
 
-      const last = await supabase.from("money_sender_transfers").select("created_at").eq("user_id",uid).in("status",["processing","succeeded","unknown"]).order("created_at",{ascending:false}).limit(1).maybeSingle();
+      const last = await supabase.from("money_sender_transfers").select("created_at").eq("user_id",uid).order("created_at",{ascending:false}).limit(1).maybeSingle();
       if (last.error) throw last.error;
       if (last.data && Date.now()-new Date(last.data.created_at).getTime() < COOLDOWN_MS)
         return json({error:"Please wait 30.5 seconds between transfers from this LagosLife account.",retryIn:Math.ceil((COOLDOWN_MS-(Date.now()-new Date(last.data.created_at).getTime()))/1000)},429);
 
-      const idempotencyKey = crypto.randomUUID();
-      const { data: tx, error: txError } = await supabase.from("money_sender_transfers").insert({
-        user_id:uid,recipient_username:recipientUsername,recipient_player_id:recipientId,
-        amount:String(amount),status:"processing",idempotency_key:idempotencyKey,
-      }).select("id").single();
-      if (txError) throw txError;
+      let { data: tx } = await supabase.from("money_sender_transfers").select("id,idempotency_key,status").eq("user_id",uid).eq("recipient_player_id",recipientId).eq("amount",String(amount)).in("status",["pending","unknown"]).order("created_at",{ascending:false}).limit(1).maybeSingle();
+      if (tx?.status === "unknown") return json({error:"A previous transfer has an uncertain result. Refresh your LagosLife wallet and contact support before retrying; this prevents a duplicate payment.",status:"unknown",transferId:tx.id},409);
+      if (!tx) {
+        const idempotencyKey = crypto.randomUUID();
+        const { data: created, error: txError } = await supabase.from("money_sender_transfers").insert({
+          user_id:uid,recipient_username:recipientUsername,recipient_player_id:recipientId,
+          amount:String(amount),status:"processing",idempotency_key:idempotencyKey,
+        }).select("id,idempotency_key,status").single();
+        if (txError) throw txError;
+        tx = created;
+      } else {
+        await supabase.from("money_sender_transfers").update({status:"processing",updated_at:new Date().toISOString()}).eq("id",tx.id);
+      }
 
-      const res = await provider("/api/send",cookie,"POST",{to:recipientId,amount,...(pin ? {pin}: {})},{"idempotency-key":idempotencyKey});
+      const res = await provider("/api/send",cookie,"POST",{to:recipientId,amount,...(pin ? {pin}: {})},{"idempotency-key":tx.idempotency_key});
       const data = await readJson(res);
+      const requiresStep = /two-step|2fa|verification|challenge/i.test(String(data.error || data.message || ""));
+      if (requiresStep) {
+        await supabase.from("money_sender_transfers").update({status:"pending",provider_response:{message:"Additional LagosLife verification required."},updated_at:new Date().toISOString()}).eq("id",tx.id);
+        return json({sent:false,requiresStepTwoFactor:true,transferId:tx.id,error:"LagosLife requires an additional verification code before this transfer can continue."},403);
+      }
       const status = res.status === 200 ? "succeeded" : (res.status >= 500 ? "unknown" : "failed");
       await supabase.from("money_sender_transfers").update({status,provider_response:data,updated_at:new Date().toISOString()}).eq("id",tx.id);
       if (res.status === 200) return json({sent:true,transferId:tx.id,amount,recipientUsername});
