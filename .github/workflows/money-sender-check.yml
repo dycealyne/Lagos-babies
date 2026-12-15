@@ -1,0 +1,44 @@
+name: Money Sender safety checks
+
+on:
+  push:
+    branches:
+      - supabase-migration
+    paths:
+      - "src/**"
+      - "supabase/functions/money-sender/**"
+      - "supabase/migrations/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/money-sender-check.yml"
+  pull_request:
+    branches:
+      - supabase-migration
+    paths:
+      - "src/**"
+      - "supabase/functions/money-sender/**"
+      - "supabase/migrations/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/money-sender-check.yml"
+
+jobs:
+  frontend-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+
+  edge-function-typecheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - run: deno check supabase/functions/money-sender/index.ts
