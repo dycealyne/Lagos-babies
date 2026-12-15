@@ -106,7 +106,7 @@ export default function MoneySender() {
     if (!window.confirm('Send ' + money(parsed) + ' to @' + verifiedRecipient.username + ' from your real LagosLife wallet?')) return;
     setBusy('send');
     try {
-      const result = await callMoneySender({ action: 'send', recipientId: verifiedRecipient.id, recipientUsername: verifiedRecipient.username, amount: parsed, pin });
+      await callMoneySender({ action: 'send', recipientId: verifiedRecipient.id, recipientUsername: verifiedRecipient.username, amount: parsed, pin });
       setNotice('LagosLife confirmed the transfer to @' + verifiedRecipient.username + '.');
       setNoticeError(false); setAmount(''); setPin('');
       await refreshBalance();
@@ -128,7 +128,7 @@ export default function MoneySender() {
     setBusy('step2fa');
     try {
       await callMoneySender({ action:'elevate_2fa', code:stepCode });
-      const result = await callMoneySender({ action:'send', ...pendingTransfer });
+      await callMoneySender({ action:'send', ...pendingTransfer });
       
       setStepTwoFactor(false); setStepCode(''); setPendingTransfer(null);
       setNotice('LagosLife confirmed the transfer to @' + pendingTransfer.recipientUsername + '.');
