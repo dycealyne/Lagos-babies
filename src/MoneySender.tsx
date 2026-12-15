@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { supabase } from './supabase-client';
 import { ArrowUpRight, CheckCircle2, CircleAlert, LockKeyhole, RefreshCw, WalletCards } from 'lucide-react';
 
@@ -47,6 +47,10 @@ export default function MoneySender() {
   const [stepCode, setStepCode] = useState('');
   const [pendingTransfer, setPendingTransfer] = useState<Result | null>(null);
   const [cooldownSeconds, setCooldownSeconds] = useState(0);
+  const [transferJob, setTransferJob] = useState<Result | null>(null);
+  const [transferChunks, setTransferChunks] = useState<Result[]>([]);
+  const [transferRunning, setTransferRunning] = useState(false);
+  const stopRunRef = useRef(false);
 
   useEffect(() => {
     if (cooldownSeconds <= 0) return;
@@ -75,6 +79,88 @@ export default function MoneySender() {
       if (/connect your lagoslife account/i.test(e.message || '')) setConnected(false);
     } finally { setBusy(''); }
   }
+  async function loadTransfer(id: string) {
+    const snapshot = await callMoneySender({ action:'transfer_status', transferId:id });
+    setTransferJob(snapshot.job || null);
+    setTransferChunks(snapshot.chunks || []);
+    return snapshot;
+  }
+
+  async function runTransfer(id: string, pinValue: string) {
+    stopRunRef.current = false;
+    setTransferRunning(true);
+    try {
+      while (!stopRunRef.current) {
+        try {
+          const result = await callMoneySender({ action:'process_transfer_chunk', transferId:id, pin:pinValue });
+          const snapshot = await loadTransfer(id);
+          if (result.done || ['completed','cancelled','failed','unknown'].includes(snapshot.job?.status)) {
+            if (snapshot.job?.status === 'completed') {
+              setNotice('All chunks were confirmed by LagosLife. Transfer completed.');
+              setNoticeError(false);
+              setPin('');
+              await refreshBalance();
+            } else if (snapshot.job?.status === 'cancelled') {
+              setNotice('Remaining chunks cancelled. Confirmed chunks remain sent.');
+              setNoticeError(false);
+            } else {
+              setNotice('Transfer paused for a safety check. Do not resend an uncertain chunk.');
+              setNoticeError(true);
+            }
+            break;
+          }
+          setNotice('Chunk confirmed. Preparing the next chunk safely...');
+          setNoticeError(false);
+        } catch (e: any) {
+          if (e.requiresStepTwoFactor) {
+            setPendingTransfer({ transferId:id, pin:pinValue });
+            setStepTwoFactor(true);
+            setNotice('LagosLife needs an extra verification code before the next chunk can continue.');
+            setNoticeError(true);
+            break;
+          }
+          if (e.retryIn || e.status === 'busy') {
+            const waitFor = Number(e.retryIn || 3);
+            setCooldownSeconds(waitFor);
+            for (let second=0; second<waitFor && !stopRunRef.current; second++) {
+              await new Promise(resolve=>window.setTimeout(resolve,1000));
+              setCooldownSeconds(value=>Math.max(0,value-1));
+            }
+            if (stopRunRef.current) break;
+            continue;
+          }
+          try { await loadTransfer(id); } catch { /* preserve last known progress */ }
+          setNotice(e.message || 'Transfer paused. Check its status before continuing.');
+          setNoticeError(true);
+          break;
+        }
+      }
+    } finally {
+      setTransferRunning(false);
+      setCooldownSeconds(0);
+    }
+  }
+
+  async function cancelTransfer() {
+    if (!transferJob?.id) return;
+    stopRunRef.current = true;
+    setBusy('cancel-transfer');
+    try {
+      const result = await callMoneySender({ action:'cancel_transfer', transferId:transferJob.id });
+      await loadTransfer(transferJob.id);
+      setNotice(result.message || 'Cancellation requested.');
+      setNoticeError(false);
+    } catch (e: any) {
+      setNotice(e.message || 'Could not cancel the remaining chunks.');
+      setNoticeError(true);
+    } finally { setBusy(''); }
+  }
+
+  async function resumeTransfer() {
+    if (!transferJob?.id) return;
+    await runTransfer(transferJob.id,pin);
+  }
+
 
   useEffect(() => {
     let active = true;
@@ -83,6 +169,13 @@ export default function MoneySender() {
       setConnected(true);
       try { const b = await callMoneySender({ action: 'balance' }); if (active) setBalance(b); }
       catch { /* show connect prompt if the session expired */ }
+      try {
+        const activeJob = await callMoneySender({ action: 'active_transfer' });
+        if (active && activeJob.job) {
+          setTransferJob(activeJob.job);
+          setTransferChunks(activeJob.chunks || []);
+        }
+      } catch { /* existing account connection remains usable */ }
     }).catch(() => { if (active) setConnected(false); });
     return () => { active = false; };
   }, []);
@@ -134,26 +227,19 @@ export default function MoneySender() {
     if (!verifiedRecipient) return;
     const parsed = parseAmount(amount);
     if (!Number.isSafeInteger(parsed) || parsed <= 0) { setNotice('Enter a valid whole-number amount. Use values such as 1B, 50B or 1T.'); setNoticeError(true); return; }
-    if (parsed > MAX_TRANSFER) { setNotice('Large transfers are not enabled yet. The maximum supported amount per transfer is ₦100 billion.'); setNoticeError(true); return; }
-    if (!window.confirm('Send ' + money(parsed) + ' to @' + verifiedRecipient.username + ' from your real LagosLife wallet?')) return;
+    if (!window.confirm('Send a total of ' + money(parsed) + ' to @' + verifiedRecipient.username + ' from your real LagosLife wallet? This may require several chunks of up to ₦100 billion each.')) return;
     setBusy('send');
     try {
-      await callMoneySender({ action: 'send', recipientId: verifiedRecipient.id, recipientUsername: verifiedRecipient.username, amount: parsed, pin });
-      setNotice('LagosLife confirmed the transfer to @' + verifiedRecipient.username + '.');
-      setNoticeError(false); setAmount(''); setPin('');
-      await refreshBalance();
+      const started = await callMoneySender({ action:'start_transfer', recipientId:verifiedRecipient.id, recipientUsername:verifiedRecipient.username, amount:parsed });
+      setTransferJob(started.job);
+      setTransferChunks([]);
+      setAmount('');
+      setNotice('Transfer created. Sending the first chunk...');
+      setNoticeError(false);
+      setBusy('');
+      await runTransfer(started.job.id,pin);
     } catch (e: any) {
-      if (e.retryIn) {
-        setCooldownSeconds(Number(e.retryIn));
-        setNotice('Please wait ' + Number(e.retryIn) + ' seconds between transfers from this LagosLife account.');
-        setNoticeError(true);
-      } else if (e.requiresStepTwoFactor) {
-        setPendingTransfer({ recipientId:verifiedRecipient.id, recipientUsername:verifiedRecipient.username, amount:parsed, pin });
-        setStepTwoFactor(true);
-        setNotice('LagosLife needs an extra verification code. The transfer is waiting and has not been confirmed.');
-      } else {
-        setNotice(e.message || 'Transfer could not be completed.');
-      }
+      setNotice(e.message || 'Could not start the transfer.');
       setNoticeError(true);
     } finally { setBusy(''); }
   }
@@ -164,11 +250,11 @@ export default function MoneySender() {
     setBusy('step2fa');
     try {
       await callMoneySender({ action:'elevate_2fa', code:stepCode });
-      await callMoneySender({ action:'send', ...pendingTransfer });
-      setStepTwoFactor(false); setStepCode(''); setPendingTransfer(null);
-      setNotice('LagosLife confirmed the transfer to @' + pendingTransfer.recipientUsername + '.');
-      setNoticeError(false); setAmount(''); setPin('');
-      await refreshBalance();
+      setStepTwoFactor(false); setStepCode('');
+      const transferId = pendingTransfer.transferId;
+      const savedPin = pendingTransfer.pin || '';
+      setPendingTransfer(null);
+      await runTransfer(transferId,savedPin);
     } catch (e: any) {
       setNotice(e.message || 'LagosLife verification or transfer failed.');
       setNoticeError(true);
@@ -229,7 +315,7 @@ export default function MoneySender() {
                 </div>
                 <small className="ms-amount-help">Suggestions only. Enter any positive whole-number amount. B = billion · T = trillion.</small>
                 <label>TRANSACTION PIN (IF REQUIRED)<input type="password" inputMode="numeric" maxLength={4} value={pin} onChange={e=>setPin(e.target.value.replace(/\D/g,'').slice(0,4))} placeholder="4-digit PIN"/></label>
-                <button className="primary-btn" disabled={busy==='send'}>{busy==='send'?'Processing transfer...':'Confirm & send money'}</button>
+                <button className="primary-btn" disabled={busy==='send' || transferRunning}>{busy==='send'?'Starting transfer...':'Confirm & send money'}</button>
               </form>
             )}
             {stepTwoFactor && (
@@ -240,6 +326,23 @@ export default function MoneySender() {
               </form>
             )}
           </div>
+          {transferJob && (
+            <div className="ms-card ms-transfer-progress">
+              <div className="ms-card-heading"><RefreshCw size={20}/><div><h2>Transfer progress</h2><p>@{transferJob.recipient_username} · {money(transferJob.confirmed_amount)} of {money(transferJob.total_amount)} confirmed</p></div></div>
+              <div className="ms-progress-track"><div className="ms-progress-fill" style={{width:Math.min(100,Number(transferJob.confirmed_amount)/Number(transferJob.total_amount)*100)+'%'}}/></div>
+              <div className="ms-progress-meta"><b>{Math.min(100,Math.round(Number(transferJob.confirmed_amount)/Number(transferJob.total_amount)*100))}%</b><span>{transferChunks.filter(chunk=>chunk.status==='succeeded').length} / {transferJob.chunk_count} chunks confirmed</span></div>
+              <small className="ms-amount-help">Each chunk is capped at ₦100B. LagosLife's cooldown is respected between chunks.</small>
+              {transferJob.status==='running' && (
+                <div className="ms-progress-actions">
+                  {!transferRunning && <button type="button" className="primary-btn" onClick={resumeTransfer} disabled={!!busy}>Resume transfer</button>}
+                  <button type="button" className="ms-secondary-btn" onClick={cancelTransfer} disabled={!!busy || transferJob.cancel_requested}>{busy==='cancel-transfer'?'Cancelling...':'Cancel remaining chunks'}</button>
+                </div>
+              )}
+              {transferJob.status==='completed' && <small className="ms-amount-help">All chunks were confirmed successfully.</small>}
+              {transferJob.status==='cancelled' && <small className="ms-amount-help">Remaining chunks were cancelled. Completed chunks were not reversed.</small>}
+              {transferJob.status==='unknown' && <small className="ms-amount-help">A chunk has an uncertain outcome. Check your LagosLife wallet/ledger before taking further action. Do not resend it.</small>}
+            </div>
+          )}
           <div className="ms-card ms-disconnect"><div><b>LagosLife account connected</b><small>Disconnect when you finish using Money Sender.</small></div><button className="ms-secondary-btn" onClick={disconnect} disabled={!!busy}>{busy==='logout'?'Disconnecting...':'Disconnect'}</button></div>
         </>
       )}
