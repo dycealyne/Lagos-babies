@@ -254,7 +254,7 @@ export default function MoneySender() {
 
   async function sendBulkMoney(e: React.FormEvent) {
     e.preventDefault();
-    const names = bulkUsernames.split(/[\\n,;]+/).map(x=>x.trim()).filter(Boolean);
+    const names = bulkUsernames.split(/[\n,;]+/).map(x=>x.trim()).filter(Boolean);
     const perPlayer = parseAmount(bulkAmount);
     if (!emailVerified) { setNotice('Verify your Lagos Babies email before starting a transfer.'); setNoticeError(true); return; }
     if (!names.length || names.length>100) { setNotice('Enter between 1 and 100 usernames.'); setNoticeError(true); return; }
