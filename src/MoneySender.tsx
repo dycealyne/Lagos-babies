@@ -147,6 +147,28 @@ export default function MoneySender() {
     }
   }
 
+  async function cancelAllPendingTransfers() {
+    if (!window.confirm('Cancel every pending Money Sender transaction? Completed chunks cannot be reversed. Any chunk already being processed or marked uncertain will remain visible for safety.')) return;
+    stopRunRef.current = true;
+    setBusy('cancel-all');
+    try {
+      const result = await callMoneySender({action:'cancel_all_transfers'});
+      if (transferJob?.id) await loadTransfer(transferJob.id);
+      else {
+        const active = await callMoneySender({action:'active_transfer'});
+        setTransferJob(active.job || null);
+        setTransferChunks(active.chunks || []);
+      }
+      setNotice(result.message || 'Pending transactions cancellation processed.');
+      setNoticeError(false);
+    } catch (e:any) {
+      setNotice(e.message || 'Could not cancel all pending transactions.');
+      setNoticeError(true);
+    } finally {
+      setBusy('');
+    }
+  }
+
   async function cancelTransfer() {
     if (!transferJob?.id) return;
     stopRunRef.current = true;
@@ -184,7 +206,7 @@ export default function MoneySender() {
         }
       } catch { /* existing account connection remains usable */ }
     }).catch(() => { if (active) setConnected(false); });
-    return () => { active = false; };
+    return () => { active = false; stopRunRef.current = true; };
   }, []);
 
   async function login(e: React.FormEvent) {
@@ -418,6 +440,9 @@ export default function MoneySender() {
               {transferJob.status==='running' && !transferRunning && (
                 <label className="ms-resume-pin">TRANSACTION PIN (IF REQUIRED)<input type="password" inputMode="numeric" maxLength={4} value={pin} onChange={e=>setPin(e.target.value)} placeholder="Enter PIN if required"/></label>
               )}
+              {['running','unknown'].includes(transferJob.status) && (
+                <div className="ms-progress-actions">
+                  <button type="button" className="ms-secondary-btn" onClick={cancelAllPendingTransfers} disabled={!!busy || transferJob.cancel_requested}>{busy==='cancel-all'?'Cancelling all...':'Cancel all pending transactions'}</button>
               {transferJob.status==='running' && (
                 <div className="ms-progress-actions">
                   {!transferRunning && <button type="button" className="primary-btn" onClick={resumeTransfer} disabled={!!busy}>Resume transfer</button>}
