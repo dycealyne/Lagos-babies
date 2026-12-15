@@ -284,9 +284,6 @@ Deno.serve(async req => {
       const { data: emailGate, error: emailGateError } = await supabase.from("money_sender_email_verifications").select("verified_at").eq("user_id",uid).maybeSingle();
       if (emailGateError) throw emailGateError;
       if (!emailGate?.verified_at) return json({error:"Verify your Lagos Babies email before your first Money Sender transfer.",requiresEmailVerification:true},403);
-      const { data: emailGate, error: emailGateError } = await supabase.from("money_sender_email_verifications").select("verified_at").eq("user_id",uid).maybeSingle();
-      if (emailGateError) throw emailGateError;
-      if (!emailGate?.verified_at) return json({error:"Verify your Lagos Babies email before your first Money Sender transfer.",requiresEmailVerification:true},403);
 
       const { data: activeJobs, error: jobsError } = await supabase.from("money_sender_transfer_jobs")
         .select("id,status").eq("user_id",uid).in("status",["running","unknown"]).order("created_at",{ascending:false}).limit(1);
