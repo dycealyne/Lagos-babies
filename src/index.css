@@ -1852,3 +1852,5 @@ body,.app-shell{background:var(--bg);color:#26352f}
 .ms-progress-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
 .ms-progress-actions .primary-btn,.ms-progress-actions .ms-secondary-btn{flex:1}
 @media(max-width:700px){.ms-progress-actions{display:grid}.ms-progress-actions button{width:100%}}
+
+.ms-resume-pin{display:grid;gap:7px;margin:12px 0;color:#c9c6ba;font-size:10px;font-weight:700;letter-spacing:1px}.ms-resume-pin input{width:100%;padding:12px;border:1px solid #ffffff20;border-radius:8px;background:#090d0c;color:#f6f2e9;font:500 14px 'DM Sans',sans-serif;letter-spacing:0}
