@@ -301,6 +301,11 @@ Deno.serve(async req => {
         total_amount:String(amount),chunk_count:chunkCount,status:"running",bulk_batch_id:input.bulkBatchId || null,bulk_recipient_id:input.bulkRecipientId || null
       }).select("id,user_id,recipient_username,recipient_player_id,total_amount,chunk_count,confirmed_amount,status,cancel_requested,created_at,updated_at").single();
       if (createJobError) throw createJobError;
+      if (input.bulkRecipientId && input.bulkBatchId) {
+        const { error: bulkLinkError } = await supabase.from("money_sender_bulk_recipients").update({status:"running",transfer_job_id:job.id,updated_at:new Date().toISOString()}).eq("id",input.bulkRecipientId).eq("batch_id",input.bulkBatchId).eq("user_id",uid);
+        if (bulkLinkError) throw bulkLinkError;
+        await supabase.from("money_sender_bulk_batches").update({status:"running",updated_at:new Date().toISOString()}).eq("id",input.bulkBatchId).eq("user_id",uid);
+      }
       const chunks = Array.from({length:chunkCount},(_,i)=>({
         job_id:job.id,user_id:uid,chunk_index:i+1,
         amount:String(Math.min(MAX_CHUNK,amount-i*MAX_CHUNK)),
@@ -459,6 +464,11 @@ Deno.serve(async req => {
             .update({confirmed_amount:String(confirmed),status:nextStatus,updated_at:new Date().toISOString()})
             .eq("id",jobId).eq("user_id",uid).select("*").single();
           if (updateError) throw updateError;
+          if (isLast && job.bulk_recipient_id && job.bulk_batch_id) {
+            await supabase.from("money_sender_bulk_recipients").update({status:"completed",confirmed_amount:String(confirmed),updated_at:new Date().toISOString()}).eq("id",job.bulk_recipient_id).eq("user_id",uid);
+            const { data: remaining } = await supabase.from("money_sender_bulk_recipients").select("id").eq("batch_id",job.bulk_batch_id).neq("status","completed");
+            if (!remaining?.length) await supabase.from("money_sender_bulk_batches").update({status:"completed",updated_at:new Date().toISOString()}).eq("id",job.bulk_batch_id).eq("user_id",uid);
+          }
           const { data: updatedChunks, error: updatedChunksError } = await supabase.from("money_sender_transfer_chunks")
             .select("id,chunk_index,amount,status,attempted_at,completed_at").eq("job_id",jobId).order("chunk_index");
           if (updatedChunksError) throw updatedChunksError;
@@ -467,6 +477,10 @@ Deno.serve(async req => {
         const finalStatus = res.status >= 500 ? "unknown" : "failed";
         await supabase.from("money_sender_transfer_chunks").update({status:finalStatus,provider_response:data,updated_at:new Date().toISOString()}).eq("id",next.id);
         await supabase.from("money_sender_transfer_jobs").update({status:finalStatus,updated_at:new Date().toISOString()}).eq("id",jobId);
+        if (job.bulk_recipient_id && job.bulk_batch_id) {
+          await supabase.from("money_sender_bulk_recipients").update({status:finalStatus,confirmed_amount:String(job.confirmed_amount),updated_at:new Date().toISOString()}).eq("id",job.bulk_recipient_id).eq("user_id",uid);
+          await supabase.from("money_sender_bulk_batches").update({status:finalStatus==="unknown"?"unknown":"partial",updated_at:new Date().toISOString()}).eq("id",job.bulk_batch_id).eq("user_id",uid);
+        }
         return json({error:data.error || "LagosLife did not confirm this chunk.",status:finalStatus,done:true},res.status);
       } finally {
         const { error: releaseError } = await supabase.rpc("release_money_sender_send_lock", { p_user_id: uid, p_token: lockToken });
