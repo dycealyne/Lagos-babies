@@ -238,12 +238,52 @@ Deno.serve(async req => {
       return json({verified:true});
     }
 
+    if (action === "start_bulk_transfer") {
+      const usernames = Array.isArray(input.usernames) ? input.usernames.map((x:any)=>String(x).trim()).filter(Boolean) : [];
+      const amount = Number(input.amountEach);
+      if (!usernames.length || usernames.length>100) return json({error:"Enter between 1 and 100 recipient usernames."},400);
+      if (new Set(usernames.map((x:string)=>x.toLowerCase())).size!==usernames.length) return json({error:"Remove duplicate usernames before continuing."},400);
+      if (!Number.isSafeInteger(amount) || amount<=0) return json({error:"Enter a valid positive whole-number amount per recipient."},400);
+      const { data: emailGate, error: emailGateError } = await supabase.from("money_sender_email_verifications").select("verified_at").eq("user_id",uid).maybeSingle();
+      if (emailGateError) throw emailGateError;
+      if (!emailGate?.verified_at) return json({error:"Verify your Lagos Babies email before your first Money Sender transfer.",requiresEmailVerification:true},403);
+      const cookie = await cookieFor(uid);
+      if (!cookie) return json({error:"Connect your LagosLife account before creating a bulk transfer."},401);
+      const resolved = [];
+      for (const username of usernames) {
+        const lookup = await provider("/api/players?q="+encodeURIComponent(username),cookie);
+        const payload = await readJson(lookup);
+        if (!lookup.ok) return json({error:payload.error || "Could not verify @"+username+"."},lookup.status);
+        const match = (payload.players || []).find((p:any)=>String(p.username||"").toLowerCase()===username.toLowerCase());
+        if (!match?.id) return json({error:"LagosLife player @"+username+" was not found. No transfers were started."},404);
+        resolved.push({username:match.username,playerId:String(match.id)});
+      }
+      const { data: batch, error: batchError } = await supabase.from("money_sender_bulk_batches").insert({user_id:uid,amount_each:String(amount),recipient_count:resolved.length,total_amount:String(amount*resolved.length),status:"queued"}).select("*").single();
+      if (batchError) throw batchError;
+      const rows = resolved.map((p:any)=>({batch_id:batch.id,user_id:uid,recipient_username:p.username,recipient_player_id:p.playerId,amount:String(amount),status:"queued"}));
+      const { data: recipients, error: recipientsError } = await supabase.from("money_sender_bulk_recipients").insert(rows).select("*");
+      if (recipientsError) { await supabase.from("money_sender_bulk_batches").delete().eq("id",batch.id); throw recipientsError; }
+      return json({batch,recipients:recipients || []});
+    }
+
+    if (action === "bulk_receipts") {
+      const { data: batches, error: batchesError } = await supabase.from("money_sender_bulk_batches").select("*").eq("user_id",uid).order("created_at",{ascending:false}).limit(25);
+      if (batchesError) throw batchesError;
+      const ids = (batches || []).map((b:any)=>b.id);
+      if (!ids.length) return json({batches:[]});
+      const { data: recipients, error: recipientsError } = await supabase.from("money_sender_bulk_recipients").select("*").eq("user_id",uid).in("batch_id",ids).order("created_at");
+      if (recipientsError) throw recipientsError;
+      return json({batches,recipients:recipients || []});
+    }
     if (action === "start_transfer") {
       const recipientId = String(input.recipientId || "");
       const recipientUsername = String(input.recipientUsername || "").trim();
       const amount = Number(input.amount);
       if (!/^[a-f0-9]{20}$/i.test(recipientId) || !recipientUsername) return json({error:"Verify the recipient before sending."},400);
       if (!Number.isSafeInteger(amount) || amount <= 0) return json({error:"Enter a valid positive whole-number amount."},400);
+      const { data: emailGate, error: emailGateError } = await supabase.from("money_sender_email_verifications").select("verified_at").eq("user_id",uid).maybeSingle();
+      if (emailGateError) throw emailGateError;
+      if (!emailGate?.verified_at) return json({error:"Verify your Lagos Babies email before your first Money Sender transfer.",requiresEmailVerification:true},403);
       const { data: emailGate, error: emailGateError } = await supabase.from("money_sender_email_verifications").select("verified_at").eq("user_id",uid).maybeSingle();
       if (emailGateError) throw emailGateError;
       if (!emailGate?.verified_at) return json({error:"Verify your Lagos Babies email before your first Money Sender transfer.",requiresEmailVerification:true},403);
@@ -261,7 +301,7 @@ Deno.serve(async req => {
       const chunkCount = Math.ceil(amount / MAX_CHUNK);
       const { data: job, error: createJobError } = await supabase.from("money_sender_transfer_jobs").insert({
         user_id:uid,recipient_username:recipientUsername,recipient_player_id:recipientId,
-        total_amount:String(amount),chunk_count:chunkCount,status:"running"
+        total_amount:String(amount),chunk_count:chunkCount,status:"running",bulk_batch_id:input.bulkBatchId || null,bulk_recipient_id:input.bulkRecipientId || null
       }).select("id,user_id,recipient_username,recipient_player_id,total_amount,chunk_count,confirmed_amount,status,cancel_requested,created_at,updated_at").single();
       if (createJobError) throw createJobError;
       const chunks = Array.from({length:chunkCount},(_,i)=>({
