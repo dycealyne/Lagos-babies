@@ -435,6 +435,7 @@ export default function MoneySender() {
               <label>RECIPIENT USERNAMES (ONE PER LINE OR COMMA-SEPARATED)<textarea rows={5} value={bulkUsernames} onChange={e=>setBulkUsernames(e.target.value)} placeholder={"PlayerOne\nPlayerTwo\nPlayerThree"} required/></label>
               <label>AMOUNT EACH PLAYER RECEIVES<input type="text" value={bulkAmount} onChange={e=>setBulkAmount(e.target.value.toUpperCase().replace(/[^0-9.BT,]/g,""))} placeholder="e.g. 2B" required/></label>
               <small className="ms-amount-help">The amount is per recipient, not shared between recipients. Each transfer is sent individually in chunks of up to 100B.</small>
+              <label>TRANSACTION PIN (IF REQUIRED)<input type="password" inputMode="numeric" maxLength={4} value={pin} onChange={e=>setPin(e.target.value.replace(/\D/g,'').slice(0,4))} placeholder="4-digit PIN"/></label>
               <button className="primary-btn" disabled={!!busy || transferRunning}>{busy==="bulk-start"?"Checking recipients...":"Review & send bulk transfer"}</button>
             </form>
           </div>
