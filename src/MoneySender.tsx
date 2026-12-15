@@ -49,6 +49,9 @@ export default function MoneySender() {
   const [transferJob, setTransferJob] = useState<Result | null>(null);
   const [transferChunks, setTransferChunks] = useState<Result[]>([]);
   const [transferRunning, setTransferRunning] = useState(false);
+  const [emailVerified, setEmailVerified] = useState(false);
+  const [emailCode, setEmailCode] = useState('');
+  const [emailCodeSent, setEmailCodeSent] = useState(false);
   const stopRunRef = useRef(false);
 
   useEffect(() => {
@@ -165,6 +168,7 @@ export default function MoneySender() {
     callMoneySender({ action: 'me' }).then(async () => {
       if (!active) return;
       setConnected(true);
+      try { const verification = await callMoneySender({ action:'email_verification_status' }); if (active) setEmailVerified(Boolean(verification.verified)); } catch { /* verification status can be loaded after migration */ }
       try { const b = await callMoneySender({ action: 'balance' }); if (active) setBalance(b); }
       catch { /* show connect prompt if the session expired */ }
       try {
@@ -189,6 +193,7 @@ export default function MoneySender() {
         setNotice('LagosLife requires an additional verification step.');
       } else {
         setConnected(true);
+        try { const verification = await callMoneySender({ action:'email_verification_status' }); setEmailVerified(Boolean(verification.verified)); } catch { /* loaded on next refresh */ }
         await refreshBalance();
         setNotice('LagosLife account connected successfully.');
       }
@@ -209,6 +214,28 @@ export default function MoneySender() {
     finally { setBusy(''); }
   }
 
+  async function requestFirstTransferEmailCode() {
+    setBusy('email-send');
+    try {
+      const result = await callMoneySender({ action:'send_first_transfer_email_code' });
+      setEmailCodeSent(Boolean(result.sent));
+      setNotice(result.message || 'A verification code has been sent to your confirmed account email.');
+      setNoticeError(false);
+    } catch (e:any) { setNotice(e.message || 'Could not send the email code.'); setNoticeError(true); }
+    finally { setBusy(''); }
+  }
+
+  async function verifyFirstTransferEmail(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy('email-verify');
+    try {
+      const result = await callMoneySender({ action:'verify_first_transfer_email_code', code:emailCode });
+      if (!result.verified) throw new Error('Email verification was not completed.');
+      setEmailVerified(true); setEmailCode('');
+      setNotice('Email verified. You can now make Money Sender transfers.'); setNoticeError(false);
+    } catch (e:any) { setNotice(e.message || 'Email verification failed.'); setNoticeError(true); }
+    finally { setBusy(''); }
+  }
   async function findRecipient(e: React.FormEvent) {
     e.preventDefault(); setBusy('lookup'); setVerifiedRecipient(null);
     try {
@@ -275,6 +302,20 @@ export default function MoneySender() {
         <div><span className="section-kicker">LAGOS BABIES · PLAYER SERVICES</span><h1>Money <em>Sender</em></h1><p>Send directly from your LagosLife game wallet to another LagosLife player.</p></div>
       </div>
       <div className="ms-security-note"><LockKeyhole size={17}/><span>Your LagosLife session is encrypted and handled by the secure server. Lagos Babies points are not used for these transfers.</span></div>
+      {connected && !emailVerified && (
+        <div className="ms-card ms-email-verification">
+          <div className="ms-card-heading"><LockKeyhole size={22}/><div><h2>Verify your email once</h2><p>Before your first Money Sender transfer, we will send a 6-digit code to your confirmed Lagos Babies account email. This authorization stays with your account, even if you disconnect LagosLife.</p></div></div>
+          {!emailCodeSent ? (
+            <button type="button" className="primary-btn" onClick={requestFirstTransferEmailCode} disabled={!!busy}>{busy==="email-send"?"Sending code...":"Send verification code"}</button>
+          ) : (
+            <form className="ms-form" onSubmit={verifyFirstTransferEmail}>
+              <label>6-DIGIT EMAIL CODE<input value={emailCode} onChange={e=>setEmailCode(e.target.value.replace(/\D/g,"").slice(0,6))} inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="Enter code from your email" required/></label>
+              <button className="primary-btn" disabled={busy==="email-verify" || emailCode.length!==6}>{busy==="email-verify"?"Verifying...":"Verify email"}</button>
+              <button type="button" className="ms-secondary-btn" onClick={requestFirstTransferEmailCode} disabled={!!busy}>Resend code</button>
+            </form>
+          )}
+        </div>
+      )}
       {!connected ? (
         <div className="ms-card">
           <div className="ms-card-heading"><WalletCards size={22}/><div><h2>Connect LagosLife</h2><p>Sign in with your own LagosLife account.</p></div></div>
@@ -304,7 +345,7 @@ export default function MoneySender() {
               <label>RECIPIENT LAGOSLIFE USERNAME<input value={recipient} onChange={e=>{setRecipient(e.target.value);setVerifiedRecipient(null);}} placeholder="Enter exact username" required/></label>
               <button className="ms-secondary-btn" disabled={busy==='lookup' || !recipient.trim()}>{busy==='lookup'?'Checking...':'Verify recipient'}</button>
             </form>
-            {verifiedRecipient && (
+            {verifiedRecipient && emailVerified && (
               <form className="ms-form ms-transfer-form" onSubmit={sendMoney}>
                 <div className="ms-recipient"><CheckCircle2 size={18}/><div><b>@{verifiedRecipient.username}</b><small>Verified LagosLife player</small></div></div>
                 <label>AMOUNT TO SEND (₦)<input type="text" inputMode="text" value={amount} onChange={e=>setAmount(e.target.value.toUpperCase().replace(/[^0-9.BT,]/g,''))} placeholder="e.g. 1B, 50B or 1T" required/></label>
