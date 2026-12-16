@@ -4,6 +4,7 @@ create table if not exists public.money_sender_schedules (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
   device_id uuid not null,
+  unique (id, user_id),
   frequency text not null check (frequency in ('once','daily','weekly','monthly')),
   timezone text not null default 'Africa/Lagos' check (timezone = 'Africa/Lagos'),
   schedule_time time not null,
@@ -30,8 +31,9 @@ create table if not exists public.money_sender_schedules (
 
 create table if not exists public.money_sender_schedule_recipients (
   id uuid primary key default gen_random_uuid(),
-  schedule_id uuid not null references public.money_sender_schedules(id) on delete cascade,
+  schedule_id uuid not null,
   user_id uuid not null references auth.users(id) on delete cascade,
+  foreign key (schedule_id, user_id) references public.money_sender_schedules(id, user_id) on delete cascade,
   recipient_username text not null,
   recipient_player_id text not null,
   amount numeric(30,0) not null check (amount > 0),
