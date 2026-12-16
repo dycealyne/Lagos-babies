@@ -481,7 +481,7 @@ Deno.serve(async req => {
       if (!cookie) return json({error:"Your LagosLife session on this device has expired. Reconnect before continuing this transfer."},401);
       const jobId = String(input.transferId || "");
       const pin = String(input.pin || "");
-      if (pin && !/^\\d{4}$/.test(pin)) return json({error:"Transaction PIN must contain 4 digits."},400);
+      if (pin && !/^\d{4}$/.test(pin)) return json({error:"Transaction PIN must contain 4 digits."},400);
       const lockToken = crypto.randomUUID();
       const { data: lockAcquired, error: lockError } = await supabase.rpc("acquire_money_sender_send_lock", { p_user_id: uid, p_token: lockToken });
       if (lockError) throw lockError;
