@@ -518,8 +518,30 @@ Deno.serve(async req => {
         }
         const next = (chunks || []).find((c:any)=>c.status==="pending");
         if (!next) {
-          const { data: finished, error: finishError } = await supabase.from("money_sender_transfer_jobs").update({status:"completed",updated_at:new Date().toISOString()}).eq("id",jobId).select("*").single();
+          // Reconcile from durable chunk rows. If the function stopped after marking
+          // the final chunk succeeded but before updating the parent job, this repairs
+          // the confirmed total and bulk receipt without sending anything again.
+          const confirmed = (chunks || []).filter((c:any)=>c.status==="succeeded")
+            .reduce((sum:number,c:any)=>sum+Number(c.amount || 0),0);
+          const { data: finished, error: finishError } = await supabase.from("money_sender_transfer_jobs")
+            .update({status:"completed",confirmed_amount:String(confirmed),updated_at:new Date().toISOString()})
+            .eq("id",jobId).eq("user_id",uid).select("*").single();
           if (finishError) throw finishError;
+          if (finished.bulk_recipient_id && finished.bulk_batch_id) {
+            const { error: recipientError } = await supabase.from("money_sender_bulk_recipients")
+              .update({status:"completed",confirmed_amount:String(confirmed),updated_at:new Date().toISOString()})
+              .eq("id",finished.bulk_recipient_id).eq("user_id",uid);
+            if (recipientError) throw recipientError;
+            const { data: remaining, error: remainingError } = await supabase.from("money_sender_bulk_recipients")
+              .select("id").eq("batch_id",finished.bulk_batch_id).neq("status","completed");
+            if (remainingError) throw remainingError;
+            if (!remaining?.length) {
+              const { error: batchError } = await supabase.from("money_sender_bulk_batches")
+                .update({status:"completed",updated_at:new Date().toISOString()})
+                .eq("id",finished.bulk_batch_id).eq("user_id",uid);
+              if (batchError) throw batchError;
+            }
+          }
           return json({job:finished,done:true});
         }
 
