@@ -220,8 +220,9 @@ Deno.serve(async req => {
       if (existing?.last_sent_at && Date.now()-new Date(existing.last_sent_at).getTime()<60000) return json({error:"Please wait 60 seconds before requesting another code."},429);
       const apiKey = Deno.env.get("RESEND_API_KEY");
       if (!apiKey) return json({error:"Email verification is not configured yet. Please contact the site administrator."},503);
+      await key(); // Validate the configured 32-byte secret before issuing a code.
       const codeValue = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6,"0");
-      const secret = Deno.env.get("MONEY_SENDER_ENCRYPTION_KEY") || "";
+      const secret = Deno.env.get("MONEY_SENDER_ENCRYPTION_KEY")!;
       const hashBytes = await crypto.subtle.digest("SHA-256",new TextEncoder().encode(secret+uid+deviceId+codeValue));
       const codeHash = Array.from(new Uint8Array(hashBytes)).map(x=>x.toString(16).padStart(2,"0")).join("");
       const { error: saveError } = await supabase.from("money_sender_device_email_verifications").upsert({user_id:uid,device_id:deviceId,pending_code_hash:codeHash,pending_expires_at:new Date(Date.now()+600000).toISOString(),attempts:0,last_sent_at:new Date().toISOString()},{onConflict:"user_id,device_id"});
