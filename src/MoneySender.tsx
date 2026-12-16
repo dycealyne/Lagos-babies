@@ -59,6 +59,7 @@ export default function MoneySender() {
   const [bulkReceipts, setBulkReceipts] = useState<Result[]>([]);
   const [bulkReceiptRecipients, setBulkReceiptRecipients] = useState<Result[]>([]);
   const [bulkBatchOpen, setBulkBatchOpen] = useState(false);
+  const [pendingBulkRun, setPendingBulkRun] = useState<{batchId:string;recipients:Result[];amount:number;pin:string;currentTransferId:string;nextIndex:number} | null>(null);
   const [activeTab, setActiveTab] = useState<'single' | 'bulk' | 'auto'>('single');
   const stopRunRef = useRef(false);
 
@@ -93,7 +94,8 @@ export default function MoneySender() {
     return snapshot;
   }
 
-  async function runTransfer(id: string, pinValue: string) {
+  async function runTransfer(id: string, pinValue: string): Promise<'completed'|'needs_2fa'|'stopped'> {
+    let outcome: 'completed'|'needs_2fa'|'stopped' = 'stopped';
     stopRunRef.current = false;
     setTransferRunning(true);
     try {
@@ -103,6 +105,7 @@ export default function MoneySender() {
           const snapshot = await loadTransfer(id);
           if (result.done || ['completed','cancelled','failed','unknown','paused'].includes(snapshot.job?.status)) {
             if (snapshot.job?.status === 'completed') {
+              outcome = 'completed';
               showNotice('progress', 'All chunks were confirmed by LagosLife. Transfer completed.');
               setNoticeError('progress', false);
               setPin('');
@@ -123,6 +126,7 @@ export default function MoneySender() {
           setNoticeError('progress', false);
         } catch (e: any) {
           if (e.requiresStepTwoFactor) {
+            outcome = 'needs_2fa';
             setPendingTransfer({ transferId:id, pin:pinValue });
             setStepTwoFactor(true);
             showNotice('progress', 'LagosLife needs an extra verification code before the next chunk can continue.');
@@ -148,6 +152,7 @@ export default function MoneySender() {
       setTransferRunning(false);
       setCooldownSeconds(0);
     }
+    return outcome;
   }
 
   async function cancelAllPendingTransfers() {
@@ -323,12 +328,42 @@ export default function MoneySender() {
     catch (e:any) { if (e?.name!=='AbortError') { try { await navigator.clipboard.writeText(receiptText); showNotice('receipts', 'Receipt copied. You can paste and share it.'); setNoticeError('receipts', false); } catch { showNotice('receipts', 'Could not share this receipt on this device.'); setNoticeError('receipts', true); } } }
   }
 
+  async function continueBulkRecipients(batchId: string, recipients: Result[], startIndex: number, perPlayer: number, pinValue: string) {
+    for (let i=startIndex;i<recipients.length;i++) {
+      const row=recipients[i];
+      showNotice('bulk', 'Sending to @'+row.recipient_username+' ('+(i+1)+' of '+recipients.length+').');
+      setNoticeError('bulk', false);
+      const started=await callMoneySender({action:'start_transfer',recipientId:row.recipient_player_id,recipientUsername:row.recipient_username,amount:perPlayer,bulkBatchId:batchId,bulkRecipientId:row.id});
+      setTransferJob(started.job); setTransferChunks([]);
+      const outcome=await runTransfer(started.job.id,pinValue);
+      const status=await callMoneySender({action:'transfer_status',transferId:started.job.id});
+      if (outcome==='needs_2fa') {
+        setPendingBulkRun({batchId,recipients,amount:perPlayer,pin:pinValue,currentTransferId:started.job.id,nextIndex:i+1});
+        return false;
+      }
+      if (status.job?.status!=='completed') {
+        setPendingBulkRun(null);
+        showNotice('bulk', 'Bulk transfer stopped at @'+row.recipient_username+'. Check the grouped receipt and resolve this transfer before continuing.');
+        setNoticeError('bulk', true);
+        await loadBulkReceipts();
+        return false;
+      }
+    }
+    setPendingBulkRun(null);
+    setBulkUsernames(''); setBulkAmount(''); setPin('');
+    await loadBulkReceipts();
+    showNotice('bulk', 'Bulk distribution completed. All '+recipients.length+' recipients have confirmed receipts.');
+    setNoticeError('bulk', false);
+    return true;
+  }
+
   async function sendBulkMoney(e: React.FormEvent) {
     e.preventDefault();
-    const names = bulkUsernames.split(/[\n,;]+/).map(x=>x.trim()).filter(Boolean);
+    const names = bulkUsernames.split(/[\\n,;]+/).map(x=>x.trim()).filter(Boolean);
     const perPlayer = parseAmount(bulkAmount);
     if (!emailVerified) { showNotice('bulk', 'Verify your Lagos Babies email before starting a transfer.'); setNoticeError('bulk', true); return; }
     if (!names.length || names.length>100) { showNotice('bulk', 'Enter between 1 and 100 usernames.'); setNoticeError('bulk', true); return; }
+    if (new Set(names.map(x=>x.toLowerCase())).size!==names.length) { showNotice('bulk', 'Remove duplicate usernames before continuing.'); setNoticeError('bulk', true); return; }
     if (!Number.isSafeInteger(perPlayer) || perPlayer<=0) { showNotice('bulk', 'Enter a valid amount per player, such as 2B or 1T.'); setNoticeError('bulk', true); return; }
     const total = perPlayer*names.length;
     if (!Number.isSafeInteger(total)) { showNotice('bulk', 'The combined bulk total is too large to process safely.'); setNoticeError('bulk', true); return; }
@@ -337,19 +372,12 @@ export default function MoneySender() {
     try {
       const created = await callMoneySender({action:'start_bulk_transfer',usernames:names,amountEach:perPlayer});
       setBulkBatchOpen(true);
-      for (let i=0;i<created.recipients.length;i++) {
-        const row = created.recipients[i];
-        showNotice('bulk', 'Sending to @'+row.recipient_username+' ('+(i+1)+' of '+created.recipients.length+').');
-        const started = await callMoneySender({action:'start_transfer',recipientId:row.recipient_player_id,recipientUsername:row.recipient_username,amount:perPlayer,bulkBatchId:created.batch.id,bulkRecipientId:row.id});
-        setTransferJob(started.job); setTransferChunks([]);
-        await runTransfer(started.job.id,pin);
-        const status = await callMoneySender({action:'transfer_status',transferId:started.job.id});
-        if (status.job?.status!=='completed') { showNotice('bulk', 'Bulk transfer paused at @'+row.recipient_username+'. Check the grouped receipt before continuing.'); setNoticeError('bulk', true); break; }
-      }
-      setBulkUsernames(''); setBulkAmount(''); setPin('');
+      await continueBulkRecipients(created.batch.id,created.recipients,0,perPlayer,pin);
+    } catch (e:any) {
+      showNotice('bulk', e.message || 'Bulk transfer could not be started. Check the batch receipt before retrying.');
+      setNoticeError('bulk', true);
       await loadBulkReceipts();
-    } catch (e:any) { showNotice('bulk', e.message || 'Bulk transfer could not be started. Check the batch receipt before retrying.'); setNoticeError('bulk', true); await loadBulkReceipts(); }
-    finally { setBusy(''); }
+    } finally { setBusy(''); }
   }
   async function findRecipient(e: React.FormEvent) {
     e.preventDefault(); setBusy('lookup'); setVerifiedRecipient(null);
@@ -395,12 +423,21 @@ export default function MoneySender() {
       const savedPin = pendingTransfer.pin || '';
       setPendingTransfer(null);
       await runTransfer(transferId,savedPin);
+      if (pendingBulkRun?.currentTransferId===transferId) {
+        const status=await callMoneySender({action:'transfer_status',transferId});
+        if (status.job?.status==='completed') {
+          await continueBulkRecipients(pendingBulkRun.batchId,pendingBulkRun.recipients,pendingBulkRun.nextIndex,pendingBulkRun.amount,pendingBulkRun.pin);
+        } else {
+          showNotice('bulk', 'The current recipient is not confirmed as completed. Remaining recipients were not sent.');
+          setNoticeError('bulk', true);
+          await loadBulkReceipts();
+        }
+      }
     } catch (e: any) {
       showNotice('progress', e.message || 'LagosLife verification or transfer failed.');
       setNoticeError('progress', true);
     } finally { setBusy(''); }
   }
-
   async function disconnect() {
     setBusy('logout');
     try {
