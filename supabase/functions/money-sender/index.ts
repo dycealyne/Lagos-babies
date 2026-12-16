@@ -992,6 +992,12 @@ Deno.serve(async req => {
       if (lockError) throw lockError;
       if (!lockAcquired) return json({error:"Another transfer from this LagosLife account is being processed. Wait for it to finish before starting another."},409);
       try {
+        // Recheck chunked jobs after acquiring the account-wide lock. The earlier
+        // preflight check alone can race with a job created on another request.
+        const { data: lockedActiveJobs, error: lockedJobsError } = await supabase.from("money_sender_transfer_jobs")
+          .select("id,status").eq("user_id",uid).in("status",["running","paused","unknown"]).limit(1);
+        if (lockedJobsError) throw lockedJobsError;
+        if (lockedActiveJobs?.length) return json({error:"A chunked transfer is already active or awaiting review. Resolve it before starting a separate transfer.",transferId:lockedActiveJobs[0].id,status:lockedActiveJobs[0].status},409);
         const { data: activeTxs, error: activeTxError } = await supabase.from("money_sender_transfers").select("id,idempotency_key,status,created_at,recipient_player_id,amount").eq("user_id",uid).in("status",["pending","unknown","processing"]).order("created_at",{ascending:false});
         if (activeTxError) throw activeTxError;
         const txMatch = (activeTxs || []).find((item: any) => item.recipient_player_id === recipientId && String(item.amount) === String(amount));
