@@ -786,8 +786,7 @@ Deno.serve(async req => {
       const pin = String(input.pin || "");
       if (!/^[a-f0-9]{20}$/i.test(recipientId) || !recipientUsername) return json({error:"Verify the recipient before sending."},400);
       if (!Number.isSafeInteger(amount) || amount <= 0) return json({error:"Enter a whole-number transfer amount."},400);
-      if (amount >= 1_000_000_000_000) return json({error:"Transfers of ₦1 trillion and above must use the chunked transfer flow."},400);
-      if (amount > MAX_CHUNK) return json({error:"This LagosLife single-request amount exceeds the currently supported 100B provider limit. Use the chunked transfer flow for ₦1T and above."},400);
+      if (amount > MAX_CHUNK) return json({error:"This LagosLife single-request amount exceeds the 100B provider request limit. Use the chunked transfer flow for larger amounts."},400);
       if (pin && !/^\d{4}$/.test(pin)) return json({error:"Transaction PIN must contain 4 digits."},400);
 
       const lockToken = crypto.randomUUID();
