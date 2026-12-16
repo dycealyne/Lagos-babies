@@ -679,11 +679,13 @@ Deno.serve(async req => {
         const { data: chunks, error: chunksError } = await supabase.from("money_sender_transfer_chunks")
           .select("*").eq("job_id",jobId).order("chunk_index");
         if (chunksError) throw chunksError;
+        const confirmedFromDurableChunks = (chunks || []).filter((c:any)=>c.status==="succeeded")
+          .reduce((sum:number,c:any)=>sum+Number(c.amount || 0),0);
         const unresolved = (chunks || []).find((c:any)=>c.status==="processing" || c.status==="unknown");
         if (unresolved) {
           if (unresolved.status === "processing") {
             await checkDbWrite(supabase.from("money_sender_transfer_chunks").update({status:"unknown",updated_at:new Date().toISOString(),provider_response:{message:"A prior request did not reach a confirmed response. Do not resend this chunk."}}).eq("id",unresolved.id).eq("status","processing"));
-            await checkDbWrite(supabase.from("money_sender_transfer_jobs").update({status:"unknown",updated_at:new Date().toISOString()}).eq("id",jobId));
+            await checkDbWrite(supabase.from("money_sender_transfer_jobs").update({status:"unknown",confirmed_amount:String(confirmedFromDurableChunks),updated_at:new Date().toISOString()}).eq("id",jobId));
           }
           return json({error:"A chunk has an uncertain result. Do not retry it or start another transfer until its LagosLife wallet/ledger result is checked.",status:"unknown",done:true},409);
         }
@@ -776,19 +778,21 @@ Deno.serve(async req => {
           res = await provider("/api/send",cookie,"POST",{to:job.recipient_player_id,amount:Number(next.amount),...(pin ? {pin}: {})},{"idempotency-key":next.idempotency_key});
         } catch {
           await checkDbWrite(supabase.from("money_sender_transfer_chunks").update({status:"unknown",provider_response:{message:"Network outcome uncertain; do not retry this chunk."},updated_at:new Date().toISOString()}).eq("id",next.id));
-          await checkDbWrite(supabase.from("money_sender_transfer_jobs").update({status:"unknown",updated_at:new Date().toISOString()}).eq("id",jobId));
+          await checkDbWrite(supabase.from("money_sender_transfer_jobs").update({status:"unknown",confirmed_amount:String(confirmedFromDurableChunks),updated_at:new Date().toISOString()}).eq("id",jobId));
           return json({error:"Connection interrupted while LagosLife processed this chunk. Its result is uncertain; do not resend it.",status:"unknown",done:true},503);
         }
         const data = await readJson(res);
         const requiresStep = /two-step|2fa|verification|challenge/i.test(String(data.error || data.message || ""));
         if (requiresStep) {
           await checkDbWrite(supabase.from("money_sender_transfer_chunks").update({status:"pending",provider_response:{message:"Additional LagosLife verification required."},updated_at:new Date().toISOString()}).eq("id",next.id));
+          await checkDbWrite(supabase.from("money_sender_transfer_jobs").update({confirmed_amount:String(confirmedFromDurableChunks),updated_at:new Date().toISOString()}).eq("id",jobId));
           return json({error:"LagosLife requires an additional verification code before this chunk can continue.",requiresStepTwoFactor:true,retryIn:31},403);
         }
         if (res.status === 429) {
           const rawWait = Number(data.retryIn || data.wait || data.retryAfter || data.cooldown || 31);
           const retryIn = Math.max(31,rawWait > 0 ? Math.ceil(rawWait < 120 ? rawWait : rawWait/1000) : 31);
           await checkDbWrite(supabase.from("money_sender_transfer_chunks").update({status:"pending",provider_response:data,updated_at:new Date().toISOString()}).eq("id",next.id));
+          await checkDbWrite(supabase.from("money_sender_transfer_jobs").update({confirmed_amount:String(confirmedFromDurableChunks),updated_at:new Date().toISOString()}).eq("id",jobId));
           return json({error:data.error || "LagosLife is rate limiting transfers.",retryIn,status:"cooldown",job},429);
         }
         if (res.status === 200) {
