@@ -860,19 +860,24 @@ Deno.serve(async req => {
             if (accountingError) throw accountingError;
             finalJob = accountedJob || latestState;
           }
-          if (isLast && job.bulk_recipient_id && job.bulk_batch_id) {
-            const { error: recipientError } = await supabase.from("money_sender_bulk_recipients")
-              .update({status:"completed",confirmed_amount:String(confirmed),updated_at:new Date().toISOString()})
-              .eq("id",job.bulk_recipient_id).eq("user_id",uid);
-            if (recipientError) throw recipientError;
-            const { data: remaining, error: remainingError } = await supabase.from("money_sender_bulk_recipients")
-              .select("id").eq("batch_id",job.bulk_batch_id).neq("status","completed");
-            if (remainingError) throw remainingError;
-            if (!remaining?.length) {
-              const { error: batchError } = await supabase.from("money_sender_bulk_batches")
-                .update({status:"completed",updated_at:new Date().toISOString()})
-                .eq("id",job.bulk_batch_id).eq("user_id",uid);
-              if (batchError) throw batchError;
+          if (job.bulk_recipient_id && job.bulk_batch_id && (isLast || finalJob.status === "cancelled")) {
+            const recipientStatus = isLast ? "completed" : "cancelled";
+            await checkDbWrite(supabase.from("money_sender_bulk_recipients")
+              .update({status:recipientStatus,confirmed_amount:String(confirmed),updated_at:new Date().toISOString()})
+              .eq("id",job.bulk_recipient_id).eq("user_id",uid));
+            if (isLast) {
+              const { data: remaining, error: remainingError } = await supabase.from("money_sender_bulk_recipients")
+                .select("id").eq("batch_id",job.bulk_batch_id).neq("status","completed");
+              if (remainingError) throw remainingError;
+              if (!remaining?.length) {
+                await checkDbWrite(supabase.from("money_sender_bulk_batches")
+                  .update({status:"completed",updated_at:new Date().toISOString()})
+                  .eq("id",job.bulk_batch_id).eq("user_id",uid));
+              }
+            } else {
+              await checkDbWrite(supabase.from("money_sender_bulk_batches")
+                .update({status:"partial",updated_at:new Date().toISOString()})
+                .eq("id",job.bulk_batch_id).eq("user_id",uid));
             }
           }
           const { data: updatedChunks, error: updatedChunksError } = await supabase.from("money_sender_transfer_chunks")
