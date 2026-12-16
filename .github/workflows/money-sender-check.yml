@@ -5,6 +5,7 @@ on:
     branches:
       - supabase-migration
       - money-sender-responsive-redesign
+      - auto-sprayer-foundation
     paths:
       - "src/**"
       - "supabase/functions/money-sender/**"
