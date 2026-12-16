@@ -137,7 +137,7 @@ Deno.serve(async req => {
       const verify = await provider("/api/auth/me",cookie);
       const me = await readJson(verify);
       if (!verify.ok || !me.user) return json({error:"Could not verify the LagosLife login session."},502);
-      await saveSession(uid,cookie);
+      await saveSession(uid,deviceId,cookie);
       return json({authenticated:true,user:me.user});
     }
 
@@ -155,7 +155,7 @@ Deno.serve(async req => {
       const verify = await provider("/api/auth/me",cookie);
       const me = await readJson(verify);
       if (!verify.ok || !me.user) return json({error:"LagosLife session verification failed after 2FA."},502);
-      await saveSession(uid,cookie);
+      await saveSession(uid,deviceId,cookie);
       return json({authenticated:true,user:me.user});
     }
 
@@ -168,7 +168,7 @@ Deno.serve(async req => {
       const data = await readJson(res);
       cookie = mergeCookies(cookie,cleanCookieParts(res.headers));
       if (!res.ok) return json({error:data.error || "LagosLife two-step verification failed."},res.status);
-      await saveSession(uid,cookie);
+      await saveSession(uid,deviceId,cookie);
       return json({elevated:true});
     }
 
