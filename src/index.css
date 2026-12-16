@@ -2083,3 +2083,93 @@ body,.app-shell{background:var(--bg);color:#26352f}
   .money-sender-page .ms-receipt-row { grid-template-columns:minmax(0,1fr) auto; }
   .money-sender-page .ms-receipt-row small { grid-column:1 / -1; }
 }
+
+
+/* Money Sender responsive layout refinement — isolated to this page */
+.money-sender-page {
+  box-sizing: border-box;
+  width: min(100%, 960px);
+  margin-inline: auto;
+  padding-inline: clamp(0px, 1.5vw, 16px);
+}
+.money-sender-page *,
+.money-sender-page *::before,
+.money-sender-page *::after { box-sizing: border-box; }
+.money-sender-page .directory-heading { margin-bottom: 18px; }
+.money-sender-page .ms-security-note { margin-bottom: 16px; }
+.money-sender-page .ms-balance-card { min-height: 112px; }
+.money-sender-page .ms-card { min-width: 0; }
+.money-sender-page .ms-form { width: 100%; max-width: 100%; }
+.money-sender-page .ms-form label,
+.money-sender-page .ms-form input,
+.money-sender-page .ms-form textarea { min-width: 0; }
+.money-sender-page .ms-notice {
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+.money-sender-page .ms-progress-actions {
+  display: flex;
+  align-items: stretch;
+  gap: 9px;
+}
+.money-sender-page .ms-progress-actions button {
+  min-width: 0;
+  min-height: 42px;
+  white-space: normal;
+}
+.money-sender-page .ms-progress-actions .primary-btn,
+.money-sender-page .ms-progress-actions .ms-secondary-btn {
+  flex: 1 1 190px;
+}
+.money-sender-page .ms-receipt-row { min-width: 0; }
+.money-sender-page .ms-receipt-row > * { min-width: 0; overflow-wrap: anywhere; }
+.money-sender-page button { touch-action: manipulation; }
+@media (min-width: 900px) {
+  .money-sender-page .ms-balance-card { padding: 24px 28px; }
+  .money-sender-page .ms-card { padding: 24px; }
+  .money-sender-page .ms-form { max-width: 100%; }
+}
+@media (max-width: 700px) {
+  .money-sender-page {
+    width: 100%;
+    padding-inline: 0;
+  }
+  .money-sender-page .directory-heading { margin-bottom: 14px; }
+  .money-sender-page .ms-security-note {
+    padding: 11px 12px;
+    margin-bottom: 12px;
+    font-size: 11px;
+  }
+  .money-sender-page .ms-balance-card {
+    align-items: center;
+    gap: 10px;
+    padding: 16px 14px;
+  }
+  .money-sender-page .ms-balance-card strong {
+    font-size: clamp(23px, 7vw, 32px);
+    line-height: 1.15;
+  }
+  .money-sender-page .ms-card { margin-bottom: 12px; }
+  .money-sender-page .ms-card-heading { align-items: flex-start; gap: 10px; }
+  .money-sender-page .ms-card-heading h2 { font-size: 18px; }
+  .money-sender-page .ms-card-heading p { line-height: 1.5; }
+  .money-sender-page .ms-form { gap: 12px; }
+  .money-sender-page .ms-form input,
+  .money-sender-page .ms-form textarea {
+    width: 100%;
+    max-width: 100%;
+    font-size: 16px;
+  }
+  .money-sender-page .ms-progress-actions { display: grid; grid-template-columns: 1fr; }
+  .money-sender-page .ms-progress-actions button,
+  .money-sender-page .ms-form .primary-btn,
+  .money-sender-page .ms-secondary-btn { width: 100%; min-height: 44px; }
+  .money-sender-page .ms-progress-meta { align-items: flex-start; flex-wrap: wrap; }
+  .money-sender-page .ms-receipt-row { grid-template-columns: minmax(0,1fr) auto; }
+  .money-sender-page .ms-receipt-row small { grid-column: 1 / -1; }
+  .money-sender-page .ms-notice { margin-block: 10px; }
+}
+@media (max-width: 360px) {
+  .money-sender-page .ms-card { padding: 14px 11px; }
+  .money-sender-page .ms-amount-presets { grid-template-columns: repeat(2, minmax(0,1fr)); }
+}
