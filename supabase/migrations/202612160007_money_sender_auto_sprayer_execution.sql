@@ -63,8 +63,8 @@ begin
           and rr.status in ('queued','running','paused','unknown')
       )
     order by sc.next_run_at
-    for update skip locked
     limit greatest(1, least(coalesce(p_limit,5),20))
+    for update skip locked
   loop
     select coalesce(max(run_number),0)+1 into v_run_number
     from public.money_sender_schedule_runs
