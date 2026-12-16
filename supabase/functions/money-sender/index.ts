@@ -595,6 +595,14 @@ Deno.serve(async req => {
       const { error: updateJobError } = await supabase.from("money_sender_transfer_jobs")
         .update({cancel_requested:true,status:nextStatus,updated_at:now}).eq("id",jobId).eq("user_id",uid);
       if (updateJobError) throw updateJobError;
+      if (job.bulk_recipient_id && job.bulk_batch_id && nextStatus !== "running") {
+        const recipientStatus = nextStatus === "unknown" ? "unknown" : "cancelled";
+        const batchStatus = nextStatus === "unknown" ? "unknown" : "partial";
+        await checkDbWrite(supabase.from("money_sender_bulk_recipients")
+          .update({status:recipientStatus,updated_at:now}).eq("id",job.bulk_recipient_id).eq("user_id",uid));
+        await checkDbWrite(supabase.from("money_sender_bulk_batches")
+          .update({status:batchStatus,updated_at:now}).eq("id",job.bulk_batch_id).eq("user_id",uid));
+      }
       return json({cancelRequested:true,status:nextStatus,message:"Cancellation requested. Any provider request already in flight will be allowed to finish; no later chunks will be sent. Completed chunks remain sent."});
     }
 
