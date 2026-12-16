@@ -95,7 +95,7 @@ function requireDeviceId(value: unknown): string {
 function uncertainProviderStatus(status: number): boolean {
   // Timeouts, conflicts, and server errors can occur after a payment was accepted.
   // Treat them as unresolved rather than allowing a potentially duplicate retry.
-  return status >= 500 || [408,409,425].includes(status);
+  return (status >= 300 && status < 400) || status >= 500 || [408,409,425].includes(status);
 }
 async function getSession(uid: string, deviceId: string) {
   const { data, error } = await supabase.from("money_sender_device_sessions").select("*").eq("user_id", uid).eq("device_id", deviceId).maybeSingle();
