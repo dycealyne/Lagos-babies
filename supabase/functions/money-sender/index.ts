@@ -222,6 +222,23 @@ Deno.serve(async req => {
     if (action === "start_bulk_transfer") {
       const usernames = Array.isArray(input.usernames) ? input.usernames.map((x:any)=>String(x).trim().replace(/^@/,"")).filter(Boolean) : [];
       const amount = Number(input.amountEach);
+      const scheduleRunId = input.scheduleRunId ? String(input.scheduleRunId) : null;
+      let scheduledRun: any = null;
+      let scheduledRecipients: any[] = [];
+      if (scheduleRunId) {
+        const {data:run,error:runError}=await supabase.from("money_sender_schedule_runs").select("*").eq("id",scheduleRunId).eq("user_id",uid).maybeSingle();
+        if(runError) throw runError;
+        if(!run || run.status!=="queued" || run.bulk_batch_id) return json({error:"This scheduled run is no longer waiting for confirmation."},409);
+        const {data:schedule,error:scheduleError}=await supabase.from("money_sender_schedules").select("id,status,enabled").eq("id",run.schedule_id).eq("user_id",uid).maybeSingle();
+        if(scheduleError) throw scheduleError;
+        if(!schedule?.enabled || schedule.status!=="active") return json({error:"Resume this Auto-Sprayer schedule before confirming its due run."},409);
+        const {data:runRows,error:runRowsError}=await supabase.from("money_sender_schedule_run_recipients").select("*").eq("run_id",run.id).eq("user_id",uid).order("sort_order");
+        if(runRowsError) throw runRowsError;
+        scheduledRecipients=runRows||[];
+        if(scheduledRecipients.length!==usernames.length || scheduledRecipients.some((row:any,i:number)=>row.recipient_username.toLowerCase()!==usernames[i].toLowerCase() || Number(row.amount)!==amount || row.status!=="pending"))
+          return json({error:"The scheduled recipients or amount changed. Refresh the schedule and review it again."},409);
+        scheduledRun=run;
+      }
       if (!usernames.length || usernames.length>100) return json({error:"Enter between 1 and 100 recipient usernames."},400);
       if (usernames.some((name:string)=>name.length>40)) return json({error:"Each recipient username must be 40 characters or fewer."},400);
       if (new Set(usernames.map((x:string)=>x.toLowerCase())).size!==usernames.length) return json({error:"Remove duplicate usernames before continuing."},400);
@@ -241,7 +258,7 @@ Deno.serve(async req => {
         if (!match?.id) return json({error:"LagosLife player @"+username+" was not found. No transfers were started."},404);
         resolved.push({username:match.username,playerId:String(match.id)});
       }
-      const { data: batch, error: batchError } = await supabase.from("money_sender_bulk_batches").insert({user_id:uid,amount_each:String(amount),recipient_count:resolved.length,total_amount:String(amount*resolved.length),status:"queued"}).select("*").single();
+      const { data: batch, error: batchError } = await supabase.from("money_sender_bulk_batches").insert({user_id:uid,amount_each:String(amount),recipient_count:resolved.length,total_amount:String(amount*resolved.length),status:"queued",...(scheduleRunId?{schedule_run_id:scheduleRunId}:{})}).select("*").single();
       if (batchError) throw batchError;
       const rows = resolved.map((p:any)=>({batch_id:batch.id,user_id:uid,recipient_username:p.username,recipient_player_id:p.playerId,amount:String(amount),status:"queued"}));
       const { data: recipients, error: recipientsError } = await supabase.from("money_sender_bulk_recipients").insert(rows).select("*");
@@ -249,7 +266,15 @@ Deno.serve(async req => {
         await checkDbWrite(supabase.from("money_sender_bulk_batches").delete().eq("id",batch.id).eq("user_id",uid));
         throw recipientsError;
       }
-      return json({batch,recipients:recipients || []});
+      if (scheduledRun) {
+        for (const scheduled of scheduledRecipients) {
+          const bulkRecipient=(recipients||[]).find((row:any)=>String(row.recipient_player_id).toLowerCase()===String(scheduled.recipient_player_id).toLowerCase());
+          if (!bulkRecipient) throw new Error("Could not link every scheduled recipient to its payment receipt.");
+          await checkDbWrite(supabase.from("money_sender_schedule_run_recipients").update({status:"queued",bulk_recipient_id:bulkRecipient.id,updated_at:new Date().toISOString()}).eq("id",scheduled.id).eq("user_id",uid));
+        }
+        await checkDbWrite(supabase.from("money_sender_schedule_runs").update({status:"running",bulk_batch_id:batch.id,started_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",scheduledRun.id).eq("user_id",uid).eq("status","queued"));
+      }
+      return json({batch,recipients:recipients || [],scheduleRunId:scheduledRun?.id || null});
     }
 
     if (action === "bulk_receipts") {
@@ -1106,7 +1131,7 @@ Deno.serve(async req => {
         .select("*").eq("user_id",uid).order("created_at",{ascending:false}).limit(25);
       if (schedulesError) throw schedulesError;
       const ids = (schedules || []).map((s:any)=>s.id);
-      if (!ids.length) return json({schedules:[],recipients:[],automaticExecutionEnabled:false});
+      if (!ids.length) return json({schedules:[],recipients:[],runs:[],runRecipients:[],automaticExecutionEnabled:false});
       // Each schedule is capped at 100 recipients. Fetch separately so the
       // platform's default 1,000-row API limit cannot truncate saved schedules.
       const recipientPages = await Promise.all(ids.map(scheduleId =>
@@ -1118,7 +1143,63 @@ Deno.serve(async req => {
         if (page.error) throw page.error;
         recipients.push(...(page.data || []));
       }
-      return json({schedules,recipients,automaticExecutionEnabled:false});
+      const {data:runs,error:runsError}=await supabase.from("money_sender_schedule_runs").select("*").eq("user_id",uid).in("schedule_id",ids).order("scheduled_for",{ascending:false}).limit(100);
+      if(runsError) throw runsError;
+      const runIds=(runs||[]).map((r:any)=>r.id);
+      const runRecipientPages=await Promise.all(runIds.map(runId=>supabase.from("money_sender_schedule_run_recipients").select("*").eq("user_id",uid).eq("run_id",runId).order("sort_order")));
+      const runRecipients:any[]=[];
+      for(const page of runRecipientPages){if(page.error) throw page.error; runRecipients.push(...(page.data||[]));}
+      for(const run of runs||[]){
+        if(!run.bulk_batch_id) continue;
+        const {data:batch,error:batchError}=await supabase.from("money_sender_bulk_batches").select("status").eq("id",run.bulk_batch_id).eq("user_id",uid).maybeSingle();
+        if(batchError) throw batchError;
+        if(batch?.status==="completed") await checkDbWrite(supabase.from("money_sender_schedule_runs").update({status:"completed",confirmed_total:run.planned_total,completed_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",run.id).eq("user_id",uid));
+        else if(batch?.status==="unknown") await checkDbWrite(supabase.from("money_sender_schedule_runs").update({status:"unknown",last_error:"A payment outcome needs manual review.",updated_at:new Date().toISOString()}).eq("id",run.id).eq("user_id",uid));
+        else if(batch?.status==="partial") await checkDbWrite(supabase.from("money_sender_schedule_runs").update({status:"partial",last_error:"The batch stopped before all scheduled recipients were confirmed.",updated_at:new Date().toISOString()}).eq("id",run.id).eq("user_id",uid));
+      }
+      return json({schedules,recipients,runs,runRecipients,automaticExecutionEnabled:false,manualConfirmationRequired:true});
+    }
+
+    if (action === "activate_schedule") {
+      const scheduleId=String(input.scheduleId||"");
+      const {data:schedule,error:scheduleError}=await supabase.from("money_sender_schedules").select("*").eq("id",scheduleId).eq("user_id",uid).maybeSingle();
+      if(scheduleError) throw scheduleError;
+      if(!schedule||schedule.status!=="draft"||schedule.enabled) return json({error:"Only a saved draft can be activated."},409);
+      const currentCookie=await cookieFor(uid,deviceId);
+      if(!currentCookie) return json({error:"Reconnect LagosLife on this device before activating the schedule."},401);
+      const meRes=await provider("/api/auth/me",currentCookie); const meData=await readJson(meRes);
+      if(!meRes.ok||!meData.user) return json({error:"Your LagosLife session has expired. Reconnect before activating this schedule."},401);
+      const {data:activeJobs,error:jobsError}=await supabase.from("money_sender_transfer_jobs").select("id").eq("user_id",uid).in("status",["running","paused","unknown"]).limit(1);
+      if(jobsError) throw jobsError;
+      const {data:legacy,error:legacyError}=await supabase.from("money_sender_transfers").select("id,status").eq("user_id",uid).in("status",["pending","processing","unknown"]).limit(1);
+      if(legacyError) throw legacyError;
+      if(activeJobs?.length||legacy?.length) return json({error:"Resolve existing Money Sender transfers before activating Auto-Sprayer."},409);
+      const {data:updated,error:updateError}=await supabase.from("money_sender_schedules").update({status:"active",enabled:true,execution_mode:"manual_hold",last_error:null,updated_at:new Date().toISOString()}).eq("id",scheduleId).eq("user_id",uid).eq("status","draft").select("*").single();
+      if(updateError) throw updateError;
+      return json({schedule:updated,message:"Schedule activated. When a run becomes due, it will wait for your review and explicit payment confirmation. No money is sent automatically."});
+    }
+
+    if (action === "pause_schedule") {
+      const scheduleId=String(input.scheduleId||"");
+      const {data:updated,error:updateError}=await supabase.from("money_sender_schedules").update({status:"paused",enabled:false,updated_at:new Date().toISOString()}).eq("id",scheduleId).eq("user_id",uid).eq("status","active").select("*").maybeSingle();
+      if(updateError) throw updateError;
+      if(!updated) return json({error:"This schedule is not currently active."},409);
+      return json({schedule:updated,message:"Auto-Sprayer paused. No future due runs will be queued."});
+    }
+
+    if (action === "resume_schedule") {
+      const scheduleId=String(input.scheduleId||"");
+      const {data:schedule,error:scheduleError}=await supabase.from("money_sender_schedules").select("id,status,enabled").eq("id",scheduleId).eq("user_id",uid).maybeSingle();
+      if(scheduleError) throw scheduleError;
+      if(!schedule||!["paused","needs_attention"].includes(schedule.status)) return json({error:"This schedule is not paused."},409);
+      const {data:activeJobs,error:jobsError}=await supabase.from("money_sender_transfer_jobs").select("id").eq("user_id",uid).in("status",["running","paused","unknown"]).limit(1);
+      if(jobsError) throw jobsError;
+      const {data:legacy,error:legacyError}=await supabase.from("money_sender_transfers").select("id").eq("user_id",uid).in("status",["pending","processing","unknown"]).limit(1);
+      if(legacyError) throw legacyError;
+      if(activeJobs?.length||legacy?.length) return json({error:"Resolve all pending or uncertain transfers before resuming this schedule."},409);
+      const {data:updated,error:updateError}=await supabase.from("money_sender_schedules").update({status:"active",enabled:true,last_error:null,updated_at:new Date().toISOString()}).eq("id",scheduleId).eq("user_id",uid).select("*").single();
+      if(updateError) throw updateError;
+      return json({schedule:updated,message:"Auto-Sprayer resumed. Due runs still require your manual confirmation."});
     }
 
     if (action === "cancel_schedule") {
@@ -1127,13 +1208,16 @@ Deno.serve(async req => {
         .select("id,status,enabled").eq("id",scheduleId).eq("user_id",uid).maybeSingle();
       if (scheduleError) throw scheduleError;
       if (!schedule) return json({error:"Auto-Sprayer schedule not found."},404);
-      if (schedule.enabled || !["draft","paused"].includes(schedule.status))
-        return json({error:"Only a saved draft or paused schedule can be cancelled here. Active execution requires a dedicated safe cancellation flow."},409);
+      if (schedule.status==="completed" || schedule.status==="cancelled") return json({error:"This schedule is already finished."},409);
+      const {data:activeRuns,error:activeRunsError}=await supabase.from("money_sender_schedule_runs").select("id,status").eq("schedule_id",scheduleId).eq("user_id",uid).in("status",["running","unknown","paused"]).limit(1);
+      if(activeRunsError) throw activeRunsError;
+      if(activeRuns?.length) return json({error:"Resolve or review the current payment run before cancelling this schedule."},409);
       const {data:updated,error:updateError} = await supabase.from("money_sender_schedules")
         .update({status:"cancelled",updated_at:new Date().toISOString()})
         .eq("id",scheduleId).eq("user_id",uid).eq("enabled",false).select("*").single();
       if (updateError) throw updateError;
-      return json({schedule:updated,message:"Schedule cancelled. No payments were sent."});
+      await checkDbWrite(supabase.from("money_sender_schedule_runs").update({status:"cancelled",updated_at:new Date().toISOString()}).eq("schedule_id",scheduleId).eq("user_id",uid).eq("status","queued"));
+      return json({schedule:updated,message:"Schedule cancelled. Any unconfirmed due run was cancelled; completed payments remain in the receipt history."});
     }
 
     return json({error:"Unsupported Money Sender action."},400);
