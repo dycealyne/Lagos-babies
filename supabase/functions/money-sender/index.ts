@@ -503,8 +503,10 @@ Deno.serve(async req => {
         const confirmed = succeededChunks.reduce((sum:number,chunk:any)=>sum+Number(chunk.amount || 0),0);
         const allSucceeded = (durableChunks || []).length === Number(job.chunk_count)
           && succeededChunks.length === Number(job.chunk_count);
-        const isUnknown = job.status === "unknown" && !allSucceeded;
-        const nextStatus = allSucceeded ? "completed" : isUnknown ? "unknown" : inFlight?.length ? "running" : "cancelled";
+        const hasUnknownChunk = (durableChunks || []).some((chunk:any)=>chunk.status==="unknown");
+        const hasFailedChunk = (durableChunks || []).some((chunk:any)=>chunk.status==="failed");
+        const isUnknown = !allSucceeded && (job.status === "unknown" || hasUnknownChunk);
+        const nextStatus = allSucceeded ? "completed" : isUnknown ? "unknown" : inFlight?.length ? "running" : hasFailedChunk ? "failed" : "cancelled";
         if (isUnknown) unresolvedJobs++;
         if (inFlight?.length) waitingForInFlight++;
         const { error: updateJobError } = await supabase.from("money_sender_transfer_jobs")
