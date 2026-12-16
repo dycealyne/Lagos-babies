@@ -259,7 +259,7 @@ export default function MoneySender() {
     callMoneySender({ action: 'me' }).then(async () => {
       if (!active) return;
       setConnected(true);
-      try { const verification = await callMoneySender({ action:'email_verification_status' }); if (active) setEmailVerified(Boolean(verification.verified)); } catch { /* verification status can be loaded after migration */ }
+      try { const verification = await callMoneySender({ action:'email_verification_status' }); if (active) { setEmailVerified(Boolean(verification.verified)); setEmailCodeSent(Boolean(verification.codePending)); } } catch { /* verification status can be loaded after migration */ }
       try { const b = await callMoneySender({ action: 'balance' }); if (active) setBalance(b); }
       catch { /* show connect prompt if the session expired */ }
       try { const legacy = await callMoneySender({ action:'legacy_pending_transfer' }); if (active) setLegacyPending(legacy.transfer || null); } catch { /* legacy status can be loaded separately */ }
