@@ -210,9 +210,13 @@ Deno.serve(async req => {
     }
 
     if (action === "email_verification_status") {
-      const { data, error } = await supabase.from("money_sender_device_email_verifications").select("verified_at").eq("user_id",uid).eq("device_id",deviceId).maybeSingle();
+      const { data, error } = await supabase.from("money_sender_device_email_verifications")
+        .select("verified_at,pending_code_hash,pending_expires_at").eq("user_id",uid).eq("device_id",deviceId).maybeSingle();
       if (error) throw error;
-      return json({ verified: Boolean(data?.verified_at) });
+      return json({
+        verified:Boolean(data?.verified_at),
+        codePending:Boolean(data?.pending_code_hash && data?.pending_expires_at && new Date(data.pending_expires_at).getTime()>Date.now())
+      });
     }
 
     if (action === "send_first_transfer_email_code") {
