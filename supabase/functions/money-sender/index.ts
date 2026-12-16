@@ -1172,10 +1172,18 @@ Deno.serve(async req => {
       if (schedulesError) throw schedulesError;
       const ids = (schedules || []).map((s:any)=>s.id);
       if (!ids.length) return json({schedules:[],recipients:[],automaticExecutionEnabled:false});
-      const {data:recipients,error:recipientsError} = await supabase.from("money_sender_schedule_recipients")
-        .select("*").eq("user_id",uid).in("schedule_id",ids).order("sort_order");
-      if (recipientsError) throw recipientsError;
-      return json({schedules,recipients:recipients || [],automaticExecutionEnabled:false});
+      // Each schedule is capped at 100 recipients. Fetch separately so the
+      // platform's default 1,000-row API limit cannot truncate saved schedules.
+      const recipientPages = await Promise.all(ids.map(scheduleId =>
+        supabase.from("money_sender_schedule_recipients").select("*")
+          .eq("user_id",uid).eq("schedule_id",scheduleId).order("sort_order")
+      ));
+      const recipients:any[] = [];
+      for (const page of recipientPages) {
+        if (page.error) throw page.error;
+        recipients.push(...(page.data || []));
+      }
+      return json({schedules,recipients,automaticExecutionEnabled:false});
     }
 
     if (action === "cancel_schedule") {
