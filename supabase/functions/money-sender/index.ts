@@ -586,8 +586,14 @@ Deno.serve(async req => {
       if (!job) return json({error:"Transfer record not found."},404);
       if (["completed","cancelled","failed","unknown"].includes(job.status)) return json({error:"This transfer cannot be paused in its current state.",status:job.status},409);
       if (job.status === "paused") return json({status:"paused",message:"Transfer is already paused."});
-      const { data: updated, error: updateError } = await supabase.from("money_sender_transfer_jobs").update({status:"paused",updated_at:new Date().toISOString()}).eq("id",jobId).eq("user_id",uid).select("status").single();
+      // Only pause a job that is still running. A chunk may finish between the
+      // read above and this write; never overwrite a completed/failed state.
+      const { data: updated, error: updateError } = await supabase.from("money_sender_transfer_jobs")
+        .update({status:"paused",updated_at:new Date().toISOString()})
+        .eq("id",jobId).eq("user_id",uid).eq("status","running")
+        .select("status").maybeSingle();
       if (updateError) throw updateError;
+      if (!updated) return json({error:"The transfer state changed before it could be paused. Refresh its status.",status:"changed"},409);
       return json({status:updated.status,message:"Transfer paused. Any request already being processed will finish; no later chunks will be sent until you resume."});
     }
 
