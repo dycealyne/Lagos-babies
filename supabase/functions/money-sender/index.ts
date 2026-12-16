@@ -622,7 +622,7 @@ Deno.serve(async req => {
         .update({cancel_requested:true,status:nextStatus,confirmed_amount:String(confirmed),updated_at:now}).eq("id",jobId).eq("user_id",uid);
       if (updateJobError) throw updateJobError;
       if (job.bulk_recipient_id && job.bulk_batch_id && nextStatus !== "running") {
-        const recipientStatus = nextStatus === "unknown" ? "unknown" : nextStatus === "completed" ? "completed" : "cancelled";
+        const recipientStatus = nextStatus === "unknown" ? "unknown" : nextStatus === "completed" ? "completed" : nextStatus === "failed" ? "failed" : "cancelled";
         await checkDbWrite(supabase.from("money_sender_bulk_recipients")
           .update({status:recipientStatus,confirmed_amount:String(confirmed),updated_at:now}).eq("id",job.bulk_recipient_id).eq("user_id",uid));
         if (nextStatus === "completed") {
