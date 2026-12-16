@@ -1143,7 +1143,7 @@ Deno.serve(async req => {
         if (page.error) throw page.error;
         recipients.push(...(page.data || []));
       }
-      const {data:runs,error:runsError}=await supabase.from("money_sender_schedule_runs").select("*").eq("user_id",uid).in("schedule_id",ids).order("scheduled_for",{ascending:false}).limit(100);
+      const {data:runs,error:runsError}=await supabase.from("money_sender_schedule_runs").select("*").eq("user_id",uid).in("schedule_id",ids).order("scheduled_for",{ascending:false}).limit(25);
       if(runsError) throw runsError;
       const runIds=(runs||[]).map((r:any)=>r.id);
       const runRecipientPages=await Promise.all(runIds.map(runId=>supabase.from("money_sender_schedule_run_recipients").select("*").eq("user_id",uid).eq("run_id",runId).order("sort_order")));
@@ -1163,10 +1163,14 @@ Deno.serve(async req => {
           await checkDbWrite(supabase.from("money_sender_schedule_run_recipients").update({status:mapped,updated_at:new Date().toISOString()}).eq("id",row.id).eq("user_id",uid));
         }
       }
+      const linkedBatchIds=(runs||[]).map((run:any)=>run.bulk_batch_id).filter(Boolean);
+      const {data:linkedBatches,error:linkedBatchesError}=linkedBatchIds.length
+        ? await supabase.from("money_sender_bulk_batches").select("id,status").eq("user_id",uid).in("id",linkedBatchIds)
+        : {data:[],error:null};
+      if(linkedBatchesError) throw linkedBatchesError;
       for(const run of runs||[]){
         if(!run.bulk_batch_id) continue;
-        const {data:batch,error:batchError}=await supabase.from("money_sender_bulk_batches").select("status").eq("id",run.bulk_batch_id).eq("user_id",uid).maybeSingle();
-        if(batchError) throw batchError;
+        const batch=(linkedBatches||[]).find((item:any)=>item.id===run.bulk_batch_id);
         const parent=(schedules||[]).find((item:any)=>item.id===run.schedule_id);
         const now=new Date().toISOString();
         if(batch?.status==="completed") {
