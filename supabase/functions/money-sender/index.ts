@@ -297,16 +297,32 @@ Deno.serve(async req => {
       if (batchesError) throw batchesError;
       const ids = (batches || []).map((b:any)=>b.id);
       if (!ids.length) return json({batches:[],recipients:[]});
-      const { data: recipients, error: recipientsError } = await supabase.from("money_sender_bulk_recipients").select("*").eq("user_id",uid).in("batch_id",ids).order("created_at");
-      if (recipientsError) throw recipientsError;
+      // Each batch is capped at 100 recipients. Fetch batches separately so the
+      // platform's default 1,000-row API limit cannot silently truncate 25 receipts.
+      const recipientPages = await Promise.all(ids.map(batchId =>
+        supabase.from("money_sender_bulk_recipients").select("*")
+          .eq("user_id",uid).eq("batch_id",batchId).order("created_at")
+      ));
+      const recipients:any[] = [];
+      for (const page of recipientPages) {
+        if (page.error) throw page.error;
+        recipients.push(...(page.data || []));
+      }
 
-      // Receipt rows are a presentation of durable transfer jobs. Reconcile stale
-      // statuses in this response only; never retry a payment or mutate its job here.
+      // Reconcile from durable jobs in bounded ID groups; never retry a payment or
+      // mutate its job while displaying receipt history.
       const jobsById = new Map<string,any>();
-      const { data: jobs, error: jobsError } = await supabase.from("money_sender_transfer_jobs")
-        .select("id,status,confirmed_amount,bulk_batch_id,bulk_recipient_id").eq("user_id",uid).in("bulk_batch_id",ids);
-      if (jobsError) throw jobsError;
-      for (const job of jobs || []) jobsById.set(job.id,job);
+      const jobIds = recipients.map((row:any)=>row.transfer_job_id).filter(Boolean);
+      const jobIdGroups = Array.from({length:Math.ceil(jobIds.length/100)},(_,i)=>jobIds.slice(i*100,(i+1)*100));
+      const jobPages = await Promise.all(jobIdGroups.map(group =>
+        supabase.from("money_sender_transfer_jobs")
+          .select("id,status,confirmed_amount,bulk_batch_id,bulk_recipient_id")
+          .eq("user_id",uid).in("id",group)
+      ));
+      for (const page of jobPages) {
+        if (page.error) throw page.error;
+        for (const job of page.data || []) jobsById.set(job.id,job);
+      }
       const reconciledRecipients = (recipients || []).map((recipient:any)=>{
         const job = recipient.transfer_job_id ? jobsById.get(recipient.transfer_job_id) : null;
         if (!job || !["running","paused","completed","cancelled","failed","unknown"].includes(job.status)) return recipient;
