@@ -735,6 +735,8 @@ Deno.serve(async req => {
           if (unresolved.status === "processing") {
             await checkDbWrite(supabase.from("money_sender_transfer_chunks").update({status:"unknown",updated_at:new Date().toISOString(),provider_response:{message:"A prior request did not reach a confirmed response. Do not resend this chunk."}}).eq("id",unresolved.id).eq("status","processing"));
           }
+          await checkDbWrite(supabase.from("money_sender_transfer_chunks")
+            .update({status:"cancelled",updated_at:new Date().toISOString()}).eq("job_id",jobId).eq("status","pending"));
           await checkDbWrite(supabase.from("money_sender_transfer_jobs")
             .update({status:"unknown",confirmed_amount:String(confirmedFromDurableChunks),updated_at:new Date().toISOString()}).eq("id",jobId));
           if (job.bulk_recipient_id && job.bulk_batch_id) {
@@ -835,6 +837,8 @@ Deno.serve(async req => {
           res = await provider("/api/send",cookie,"POST",{to:job.recipient_player_id,amount:Number(next.amount),...(pin ? {pin}: {})},{"idempotency-key":next.idempotency_key});
         } catch {
           await checkDbWrite(supabase.from("money_sender_transfer_chunks").update({status:"unknown",provider_response:{message:"Network outcome uncertain; do not retry this chunk."},updated_at:new Date().toISOString()}).eq("id",next.id));
+          await checkDbWrite(supabase.from("money_sender_transfer_chunks")
+            .update({status:"cancelled",updated_at:new Date().toISOString()}).eq("job_id",jobId).eq("status","pending"));
           await checkDbWrite(supabase.from("money_sender_transfer_jobs").update({status:"unknown",confirmed_amount:String(confirmedFromDurableChunks),updated_at:new Date().toISOString()}).eq("id",jobId));
           if (job.bulk_recipient_id && job.bulk_batch_id) {
             await checkDbWrite(supabase.from("money_sender_bulk_recipients")
@@ -926,6 +930,8 @@ Deno.serve(async req => {
         const { error: failedChunkError } = await supabase.from("money_sender_transfer_chunks")
           .update({status:finalStatus,provider_response:data,updated_at:new Date().toISOString()}).eq("id",next.id);
         if (failedChunkError) throw failedChunkError;
+        await checkDbWrite(supabase.from("money_sender_transfer_chunks")
+          .update({status:"cancelled",updated_at:new Date().toISOString()}).eq("job_id",jobId).eq("status","pending"));
         const { error: failedJobError } = await supabase.from("money_sender_transfer_jobs")
           .update({status:finalStatus,confirmed_amount:String(confirmedFromDurableChunks),updated_at:new Date().toISOString()}).eq("id",jobId);
         if (failedJobError) throw failedJobError;
