@@ -249,7 +249,7 @@ Deno.serve(async req => {
         return json({error:"This bulk batch would require too many payment requests. Reduce the amount per recipient or the number of recipients; a batch can contain at most 1,000 payment chunks."},400);
       const cookie = await cookieFor(uid,deviceId);
       if (!cookie) return json({error:"Connect your LagosLife account before creating a bulk transfer."},401);
-      const resolved = [];
+      const resolved: {username:string;playerId:string}[] = [];
       for (const username of usernames) {
         const lookup = await provider("/api/players?q="+encodeURIComponent(username),cookie);
         const payload = await readJson(lookup);
