@@ -302,7 +302,11 @@ export default function MoneySender() {
         showNotice('account', 'LagosLife requires an additional verification step.');
       } else {
         setConnected(true);
-        try { const verification = await callMoneySender({ action:'email_verification_status' }); setEmailVerified(Boolean(verification.verified)); } catch { /* loaded on next refresh */ }
+        try {
+          const verification = await callMoneySender({action:'email_verification_status'});
+          setEmailVerified(Boolean(verification.verified));
+          setEmailCodeSent(Boolean(verification.codePending));
+        } catch { /* loaded on next refresh */ }
         await refreshBalance();
         await restoreTransferState();
         showNotice('account', 'LagosLife account connected successfully.');
