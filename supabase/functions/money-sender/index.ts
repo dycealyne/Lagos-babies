@@ -287,7 +287,7 @@ Deno.serve(async req => {
       if (!emailGate?.verified_at) return json({error:"Verify your Lagos Babies email before your first Money Sender transfer.",requiresEmailVerification:true},403);
 
       const { data: activeJobs, error: jobsError } = await supabase.from("money_sender_transfer_jobs")
-        .select("id,status").eq("user_id",uid).in("status",["running","unknown"]).order("created_at",{ascending:false}).limit(1);
+        .select("id,status").eq("user_id",uid).in("status",["running","paused","unknown"]).order("created_at",{ascending:false}).limit(1);
       if (jobsError) throw jobsError;
       if (activeJobs?.length) return json({error:"You already have a transfer in progress or awaiting a safety check. Open that transfer before starting another.",transferId:activeJobs[0].id,status:activeJobs[0].status},409);
 
@@ -601,7 +601,7 @@ Deno.serve(async req => {
 
     if (action === "send") {
       const { data: activeJobs, error: activeJobsError } = await supabase.from("money_sender_transfer_jobs")
-        .select("id,status").eq("user_id",uid).in("status",["running","unknown"]).limit(1);
+        .select("id,status").eq("user_id",uid).in("status",["running","paused","unknown"]).limit(1);
       if (activeJobsError) throw activeJobsError;
       if (activeJobs?.length) return json({error:"A chunked transfer is already active or awaiting a safety check.",transferId:activeJobs[0].id,status:activeJobs[0].status},409);
       const recipientId = String(input.recipientId || "");
