@@ -521,9 +521,12 @@ Deno.serve(async req => {
       const { data: job, error } = await supabase.from("money_sender_transfer_jobs").select("id,status,cancel_requested").eq("id",jobId).eq("user_id",uid).maybeSingle();
       if (error) throw error;
       if (!job) return json({error:"Transfer record not found."},404);
-      if (job.status !== "paused" || job.cancel_requested) return json({error:"Only a paused transfer that has not been cancelled can be resumed.",status:job.status},409);
+      if (job.cancel_requested) return json({error:"This transfer has a cancellation request and cannot be resumed.",status:job.status},409);
+      if (job.status === "running") return json({status:"running",message:"Saved transfer found. Checking its durable chunk status before continuing."});
+      if (job.status !== "paused") return json({error:"Only a paused or interrupted running transfer can be resumed.",status:job.status},409);
       const { data: updated, error: updateError } = await supabase.from("money_sender_transfer_jobs").update({status:"running",updated_at:new Date().toISOString()}).eq("id",jobId).eq("user_id",uid).eq("status","paused").select("status").single();
       if (updateError) throw updateError;
+      if (!updated) return json({error:"The transfer state changed. Refresh its status before continuing."},409);
       return json({status:updated.status,message:"Transfer resumed from its next uncompleted chunk."});
     }
 
