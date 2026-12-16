@@ -146,7 +146,7 @@ Deno.serve(async req => {
       const me = await readJson(verify);
       if (!verify.ok || !me.user) return json({error:"Could not verify the LagosLife login session."},502);
       await saveSession(uid,deviceId,cookie);
-      return json({authenticated:true,user:me.user});
+      return json({authenticated:true});
     }
 
     if (action === "complete_login_2fa") {
@@ -198,7 +198,7 @@ Deno.serve(async req => {
       const res = await provider(path,cookie);
       const data = await readJson(res);
       if (!res.ok) return json({error:data.error || "Could not load LagosLife account."},res.status);
-      if (action === "me") return json({user:data.user});
+      if (action === "me") return json({authenticated:true});
       const game = data?.game ?? data?.data?.game ?? data?.save?.game ?? {};
       return json({walletBalance:game.money ?? null,bankSavings:game.bank?.saved ?? null});
     }
