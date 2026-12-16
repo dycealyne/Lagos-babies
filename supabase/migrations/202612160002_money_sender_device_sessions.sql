@@ -28,6 +28,7 @@ create table if not exists public.money_sender_device_email_verifications (
 create table if not exists public.money_sender_account_locks (
   user_id uuid primary key references auth.users(id) on delete cascade,
   lock_token uuid,
+  lock_expires_at timestamptz,
   updated_at timestamptz not null default now()
 );
 
@@ -53,9 +54,12 @@ begin
   values (p_user_id, null, now())
   on conflict (user_id) do nothing;
 
+  -- A crashed or timed-out Edge Function must not leave the account locked forever.
+  -- The lease is short and is refreshed only by acquiring a new lock after expiry.
   update public.money_sender_account_locks
-     set lock_token = p_token, updated_at = now()
-   where user_id = p_user_id and lock_token is null;
+     set lock_token = p_token, lock_expires_at = now() + interval '3 minutes', updated_at = now()
+   where user_id = p_user_id
+     and (lock_token is null or lock_expires_at is null or lock_expires_at < now());
   return found;
 end;
 $$;
@@ -68,7 +72,7 @@ set search_path = public
 as $$
 begin
   update public.money_sender_account_locks
-     set lock_token = null, updated_at = now()
+     set lock_token = null, lock_expires_at = null, updated_at = now()
    where user_id = p_user_id and lock_token = p_token;
   return found;
 end;
