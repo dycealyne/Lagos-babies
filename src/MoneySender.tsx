@@ -63,7 +63,7 @@ export default function MoneySender() {
   const [activeTab, setActiveTab] = useState<'single' | 'bulk' | 'auto'>('single');
   const stopRunRef = useRef(false);
 
-  function showNotice(key: string, message: string) { setNotices(previous => ({ ...previous, [key]: { message, error: previous[key]?.error || false } })); }
+  function showNotice(key: string, message: string) { setNotices(previous => ({ ...previous, [key]: { message, error: false } })); }
   function setNoticeError(key: string, error: boolean) { setNotices(previous => ({ ...previous, [key]: { message: previous[key]?.message || '', error } })); }
   function renderNotice(key: string) { const item = notices[key]; return item?.message ? <div role="status" aria-live="polite" className={'ms-notice '+(item.error?'error':'')}><span>{item.error?<CircleAlert size={17}/>:<CheckCircle2 size={17}/>}</span>{key==='progress' && cooldownSeconds>0 && item.message.startsWith('Please wait ') ? `Please wait ${cooldownSeconds}s before sending again from this LagosLife account.` : item.message}</div> : null; }
 
