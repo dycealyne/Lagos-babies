@@ -638,9 +638,13 @@ Deno.serve(async req => {
       const hasUnknownChunk = (durableChunks || []).some((chunk:any)=>chunk.status==="unknown");
       const hasFailedChunk = (durableChunks || []).some((chunk:any)=>chunk.status==="failed");
       const nextStatus = allSucceeded ? "completed" : job.status === "unknown" || hasUnknownChunk ? "unknown" : inFlight?.length ? "running" : hasFailedChunk ? "failed" : "cancelled";
-      const { error: updateJobError } = await supabase.from("money_sender_transfer_jobs")
-        .update({cancel_requested:true,status:nextStatus,confirmed_amount:String(confirmed),updated_at:now}).eq("id",jobId).eq("user_id",uid);
+      // Cancellation can race with the provider response. Compare-and-set the
+      // state read above so a stale cancellation cannot overwrite "completed".
+      const { data: updatedJob, error: updateJobError } = await supabase.from("money_sender_transfer_jobs")
+        .update({cancel_requested:true,status:nextStatus,confirmed_amount:String(confirmed),updated_at:now})
+        .eq("id",jobId).eq("user_id",uid).eq("status",job.status).select("id,status").maybeSingle();
       if (updateJobError) throw updateJobError;
+      if (!updatedJob) return json({error:"The transfer changed while cancellation was being processed. Refresh its receipt before taking another action.",status:"changed"},409);
       if (job.bulk_recipient_id && job.bulk_batch_id && nextStatus !== "running") {
         const recipientStatus = nextStatus === "unknown" ? "unknown" : nextStatus === "completed" ? "completed" : nextStatus === "failed" ? "failed" : "cancelled";
         await checkDbWrite(supabase.from("money_sender_bulk_recipients")
