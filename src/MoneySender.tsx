@@ -29,6 +29,7 @@ function parseAmount(value: string): number {
 
 export default function MoneySender() {
   const [connected, setConnected] = useState(false);
+  const [restoringSession, setRestoringSession] = useState(true);
   const [loginUsername, setLoginUsername] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [code, setCode] = useState('');
@@ -259,7 +260,9 @@ export default function MoneySender() {
           setTransferChunks(activeJob.chunks || []);
         }
       } catch { /* existing account connection remains usable */ }
-    }).catch(() => { if (active) setConnected(false); });
+    }).catch(() => { if (active) setConnected(false); }).finally(() => {
+      if (active) setRestoringSession(false);
+    });
     return () => { active = false; stopRunRef.current = true; };
   }, []);
 
@@ -469,7 +472,9 @@ export default function MoneySender() {
           )}
         </div>
       )}
-      {!connected ? (
+      {restoringSession ? (
+        <div className="ms-card"><div className="ms-card-heading"><RefreshCw size={22}/><div><h2>Restoring your session</h2><p>Checking your saved LagosLife connection. You will stay signed in after refreshing while your secure session remains valid.</p></div></div></div>
+      ) : !connected ? (
         <div className="ms-card">
           <div className="ms-card-heading"><WalletCards size={22}/><div><h2>Connect LagosLife</h2><p>Sign in with your own LagosLife account.</p></div></div>
           {renderNotice('account')}
