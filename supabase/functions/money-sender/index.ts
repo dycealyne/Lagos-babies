@@ -511,7 +511,7 @@ Deno.serve(async req => {
           .update({cancel_requested:true,status:nextStatus,confirmed_amount:String(confirmed),updated_at:now}).eq("id",job.id).eq("user_id",uid);
         if (updateJobError) throw updateJobError;
         if (job.bulk_recipient_id && job.bulk_batch_id && nextStatus !== "running") {
-          const recipientStatus = nextStatus === "unknown" ? "unknown" : nextStatus === "completed" ? "completed" : "cancelled";
+          const recipientStatus = nextStatus === "unknown" ? "unknown" : nextStatus === "completed" ? "completed" : nextStatus === "failed" ? "failed" : "cancelled";
           await checkDbWrite(supabase.from("money_sender_bulk_recipients")
             .update({status:recipientStatus,confirmed_amount:String(confirmed),updated_at:now}).eq("id",job.bulk_recipient_id).eq("user_id",uid));
           if (nextStatus === "completed") {
@@ -610,7 +610,9 @@ Deno.serve(async req => {
       const confirmed = succeededChunks.reduce((sum:number,chunk:any)=>sum+Number(chunk.amount || 0),0);
       const allSucceeded = (durableChunks || []).length === Number(job.chunk_count)
         && succeededChunks.length === Number(job.chunk_count);
-      const nextStatus = allSucceeded ? "completed" : job.status === "unknown" ? "unknown" : inFlight?.length ? "running" : "cancelled";
+      const hasUnknownChunk = (durableChunks || []).some((chunk:any)=>chunk.status==="unknown");
+      const hasFailedChunk = (durableChunks || []).some((chunk:any)=>chunk.status==="failed");
+      const nextStatus = allSucceeded ? "completed" : job.status === "unknown" || hasUnknownChunk ? "unknown" : inFlight?.length ? "running" : hasFailedChunk ? "failed" : "cancelled";
       const { error: updateJobError } = await supabase.from("money_sender_transfer_jobs")
         .update({cancel_requested:true,status:nextStatus,confirmed_amount:String(confirmed),updated_at:now}).eq("id",jobId).eq("user_id",uid);
       if (updateJobError) throw updateJobError;
