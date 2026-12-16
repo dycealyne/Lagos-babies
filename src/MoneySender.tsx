@@ -50,7 +50,7 @@ export default function MoneySender() {
   const [amount, setAmount] = useState('');
   const [pin, setPin] = useState('');
   const [busy, setBusy] = useState('');
-  const [notices, setNotices] = useState<Record<string, { message: string; error: boolean }>>({});
+  const [notices, setNotices] = useState<Record<string, { message: string; error: boolean; createdAt: number }>>({});
 
   const [stepTwoFactor, setStepTwoFactor] = useState(false);
   const [stepCode, setStepCode] = useState('');
@@ -83,9 +83,9 @@ export default function MoneySender() {
 
   const stopRunRef = useRef(false);
 
-  function showNotice(key: string, message: string) { setNotices(previous => ({ ...previous, [key]: { message, error: false } })); }
+  function showNotice(key: string, message: string) { setNotices(previous => ({ ...previous, [key]: { message, error: false, createdAt: Date.now() } })); }
   function setNoticeError(key: string, error: boolean) { setNotices(previous => ({ ...previous, [key]: { message: previous[key]?.message || '', error } })); }
-  function renderNotice(key: string) { const item = notices[key]; return item?.message ? <div key={key+'-'+item.message} role="status" aria-live="polite" className={'ms-notice '+(item.error?'error':'')}><span>{item.error?<CircleAlert size={17}/>:<CheckCircle2 size={17}/>}</span>{key==='progress' && cooldownSeconds>0 && item.message.startsWith('Please wait ') ? `Please wait ${cooldownSeconds}s before sending again from this LagosLife account.` : item.message}</div> : null; }
+  function renderNotice(key: string) { const item = notices[key]; return item?.message ? <div key={key+'-'+item.message+'-'+item.createdAt} role="status" aria-live="polite" className={'ms-notice '+(item.error?'error':'')}><span>{item.error?<CircleAlert size={17}/>:<CheckCircle2 size={17}/>}</span>{key==='progress' && cooldownSeconds>0 && item.message.startsWith('Please wait ') ? `Please wait ${cooldownSeconds}s before sending again from this LagosLife account.` : item.message}</div> : null; }
 
   useEffect(() => {
     const timers = Object.entries(notices).map(([key, item]) => window.setTimeout(() => {
@@ -816,7 +816,7 @@ export default function MoneySender() {
                     return <div className="ms-auto-run" key={run.id}>
                       <div><b>Run #{run.run_number} · {run.status}</b><small>{new Date(run.scheduled_for).toLocaleString('en-NG',{timeZone:'Africa/Lagos'})} WAT · {pending} recipient(s) awaiting confirmation</small></div>
                       {run.status==='queued' && schedule.status==='active' && <div className="ms-auto-run-confirm">
-                        <label>TRANSACTION PIN (ONLY IF LAGOSLIFE REQUIRES IT)<input type="password" inputMode="numeric" maxLength={4} autoComplete="off" value={autoRunPin} onChange={e=>setAutoRunPin(e.target.value.replace(/\\D/g,'').slice(0,4))} placeholder="Leave blank if not required"/></label>
+                        <label>TRANSACTION PIN (ONLY IF LAGOSLIFE REQUIRES IT)<input type="password" inputMode="numeric" maxLength={4} autoComplete="off" value={autoRunPin} onChange={e=>setAutoRunPin(e.target.value.replace(/\D/g,'').slice(0,4))} placeholder="Leave blank if not required"/></label>
                         <button type="button" className="primary-btn" onClick={()=>void startScheduledRun(run)} disabled={!!busy}>{busy==='auto-run'?'Starting confirmed run...':'Review & confirm payments'}</button>
                       </div>}
                       {run.status==='completed' && <small>All recipients in this run have confirmed receipts.</small>}
