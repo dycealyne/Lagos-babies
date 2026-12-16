@@ -2173,3 +2173,15 @@ body,.app-shell{background:var(--bg);color:#26352f}
   .money-sender-page .ms-card { padding: 14px 11px; }
   .money-sender-page .ms-amount-presets { grid-template-columns: repeat(2, minmax(0,1fr)); }
 }
+
+
+/* Money Sender mode navigation and Auto-Sprayer preparation state */
+.money-sender-page .ms-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0 0 16px;padding:6px;border:1px solid #cfe5e3;border-radius:12px;background:#edf7f5}
+.money-sender-page .ms-tabs button{min-width:0;padding:12px 9px;border:1px solid transparent;border-radius:8px;background:transparent;color:#52747a;font:700 12px 'DM Sans',sans-serif;cursor:pointer}
+.money-sender-page .ms-tabs button.active{border-color:#b9dcd9;background:#fff;color:#1d6875;box-shadow:0 2px 8px #1b59600c}
+.money-sender-page .ms-tabs button:focus-visible{outline:3px solid #3a9aa055;outline-offset:2px}
+.money-sender-page .ms-schedule-status{display:flex;align-items:flex-start;gap:12px;padding:15px;border:1px solid #b9dcd9;border-radius:10px;background:#edf8f6;color:#287f91}
+.money-sender-page .ms-schedule-status svg{flex:0 0 auto;margin-top:2px}
+.money-sender-page .ms-schedule-status b{display:block;color:#205f6b;font-size:13px}
+.money-sender-page .ms-schedule-status p{margin:5px 0 0;color:#55777c;font-size:12px;line-height:1.6}
+@media(max-width:520px){.money-sender-page .ms-tabs{gap:4px;padding:4px}.money-sender-page .ms-tabs button{padding:11px 4px;font-size:10px}.money-sender-page .ms-schedule-status{padding:12px}}
