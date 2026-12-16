@@ -670,6 +670,8 @@ Deno.serve(async req => {
                 .update({status:"unknown",provider_response:{message:"Cancellation was requested while this provider request was in flight. Its outcome must be checked before any further transfer."},updated_at:new Date().toISOString()})
                 .eq("id",uncertainChunks[0].id).eq("status","processing"));
             }
+            await checkDbWrite(supabase.from("money_sender_transfer_chunks")
+              .update({status:"cancelled",updated_at:new Date().toISOString()}).eq("job_id",jobId).eq("status","pending"));
             const { data: cancelConfirmedChunks, error: cancelConfirmedError } = await supabase.from("money_sender_transfer_chunks")
               .select("amount").eq("job_id",jobId).eq("status","succeeded");
             if (cancelConfirmedError) throw cancelConfirmedError;
