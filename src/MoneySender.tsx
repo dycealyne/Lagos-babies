@@ -562,7 +562,7 @@ export default function MoneySender() {
               <div className="ms-progress-meta"><b>{Math.min(100,Math.round(Number(transferJob.confirmed_amount)/Number(transferJob.total_amount)*100))}%</b><span>{transferChunks.filter(chunk=>chunk.status==='succeeded').length} / {transferJob.chunk_count} chunks confirmed</span></div>
               <small className="ms-amount-help">{Number(transferJob.total_amount)>=1000000000000 ? 'Transfers of ₦1T and above are split into chunks of up to ₦100B, with the LagosLife cooldown between chunks.' : 'Transfers below ₦1T are sent as one request.'}</small>
               {transferJob.status==='running' && !transferRunning && (
-                <label className="ms-resume-pin">TRANSACTION PIN (IF REQUIRED)<input type="password" inputMode="numeric" maxLength={4} value={pin} onChange={e=>setPin(e.target.value)} placeholder="Enter PIN if required"/></label>
+                <label className="ms-resume-pin">TRANSACTION PIN (IF REQUIRED)<input type="password" inputMode="numeric" maxLength={4} value={pin} onChange={e=>setPin(e.target.value.replace(/\D/g,'').slice(0,4))} placeholder="Enter PIN if required"/></label>
               )}
               {['running','paused','unknown'].includes(transferJob.status) && (
                 <div className="ms-progress-actions">
