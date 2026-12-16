@@ -234,18 +234,18 @@ Deno.serve(async req => {
     if (action === "verify_first_transfer_email_code") {
       const supplied = String(input.code || "");
       if (!/^\d{6}$/.test(supplied)) return json({error:"Enter the 6-digit email code."},400);
-      const { data: row, error } = await supabase.from("money_sender_device_email_verifications").select("*").eq("user_id",uid).eq("device_id",deviceId).maybeSingle();
-      if (error) throw error;
-      if (row?.verified_at) return json({verified:true});
-      if (!row?.pending_code_hash || !row.pending_expires_at || new Date(row.pending_expires_at).getTime()<Date.now()) return json({error:"The code has expired. Request a new one."},400);
-      if (Number(row.attempts)>=5) return json({error:"Too many incorrect attempts. Request a new code later."},429);
-      const secret = Deno.env.get("MONEY_SENDER_ENCRYPTION_KEY") || "";
+      await key(); // Fail closed if the server's encryption secret is missing or malformed.
+      const secret = Deno.env.get("MONEY_SENDER_ENCRYPTION_KEY")!;
       const hashBytes = await crypto.subtle.digest("SHA-256",new TextEncoder().encode(secret+uid+deviceId+supplied));
       const suppliedHash = Array.from(new Uint8Array(hashBytes)).map(x=>x.toString(16).padStart(2,"0")).join("");
-      if (suppliedHash!==row.pending_code_hash) { await supabase.from("money_sender_device_email_verifications").update({attempts:Number(row.attempts)+1}).eq("user_id",uid).eq("device_id",deviceId); return json({error:"Incorrect code. Please try again."},400); }
-      const { error: updateError } = await supabase.from("money_sender_device_email_verifications").update({verified_at:new Date().toISOString(),pending_code_hash:null,pending_expires_at:null,attempts:0}).eq("user_id",uid).eq("device_id",deviceId);
-      if (updateError) throw updateError;
-      return json({verified:true});
+      const { data: verificationResult, error: verificationError } = await supabase.rpc("verify_money_sender_device_email_code", {
+        p_user_id:uid, p_device_id:deviceId, p_supplied_hash:suppliedHash
+      });
+      if (verificationError) throw verificationError;
+      if (verificationResult === "verified") return json({verified:true});
+      if (verificationResult === "locked") return json({error:"Too many incorrect attempts. Request a new code later."},429);
+      if (verificationResult === "expired" || verificationResult === "missing") return json({error:"The code has expired. Request a new one."},400);
+      return json({error:"Incorrect code. Please try again."},400);
     }
 
     if (action === "start_bulk_transfer") {
