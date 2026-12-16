@@ -1127,11 +1127,12 @@ Deno.serve(async req => {
       const weekdayName = dayParts.find((p:any)=>p.type==="weekday")?.value;
       const dayOfMonth = Number(dayParts.find((p:any)=>p.type==="day")?.value);
       const weekdays:Record<string,number> = {Sun:0,Mon:1,Tue:2,Wed:3,Thu:4,Fri:5,Sat:6};
+      const weekdayIndex = weekdayName ? weekdays[weekdayName] : undefined;
       const dayOfWeek = frequency === "weekly" ? Number(input.dayOfWeek) : null;
       const monthlyDay = frequency === "monthly" ? Number(input.dayOfMonth) : null;
-      if (frequency === "weekly" && (!Number.isInteger(dayOfWeek) || dayOfWeek < 0 || dayOfWeek > 6 || dayOfWeek !== weekdays[weekdayName]))
+      if (frequency === "weekly" && (dayOfWeek === null || !Number.isInteger(dayOfWeek) || dayOfWeek < 0 || dayOfWeek > 6 || weekdayIndex === undefined || dayOfWeek !== weekdayIndex))
         return json({error:"The first scheduled date must fall on the selected weekday."},400);
-      if (frequency === "monthly" && (!Number.isInteger(monthlyDay) || monthlyDay < 1 || monthlyDay > 28 || monthlyDay !== dayOfMonth))
+      if (frequency === "monthly" && (monthlyDay === null || !Number.isInteger(monthlyDay) || monthlyDay < 1 || monthlyDay > 28 || monthlyDay !== dayOfMonth))
         return json({error:"Choose a monthly day from 1 to 28 and make the first date match it."},400);
       const endAt = input.endAt ? new Date(String(input.endAt)) : null;
       if (endAt && (!Number.isFinite(endAt.getTime()) || endAt.getTime() < startAt.getTime()))
