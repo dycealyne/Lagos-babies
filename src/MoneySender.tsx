@@ -468,7 +468,7 @@ export default function MoneySender() {
       <div className="ms-security-note"><LockKeyhole size={17}/><span>Your LagosLife session is encrypted and handled by the secure server. Lagos Babies points are not used for these transfers.</span></div>
       {connected && !emailVerified && (
         <div className="ms-card ms-email-verification">
-          <div className="ms-card-heading"><LockKeyhole size={22}/><div><h2>Verify your email once</h2><p>Before your first Money Sender transfer, we send one 6-digit code to your confirmed Lagos Babies email. This is a single account-wide authorization shared by Single Transfer, Bulk Distribution and Auto-Sprayer; you do not verify separately for each mode. It remains active even if you disconnect LagosLife.</p></div></div>
+          <div className="ms-card-heading"><LockKeyhole size={22}/><div><h2>Verify your email once</h2><p>Before your first Money Sender transfer, we send one 6-digit code to your confirmed Lagos Babies email. This verification is saved for this browser device and shared by Single Transfer, Bulk Distribution and Auto-Sprayer. A new device must verify separately. It remains active on this device even if you disconnect LagosLife.</p></div></div>
           {renderNotice('email')}
           {!emailCodeSent ? (
             <button type="button" className="primary-btn" onClick={requestFirstTransferEmailCode} disabled={!!busy}>{busy==="email-send"?"Sending code...":"Send verification code"}</button>
@@ -524,7 +524,7 @@ export default function MoneySender() {
             <button type="button" className={activeTab==='bulk'?'active':''} aria-pressed={activeTab==='bulk'} onClick={()=>{setActiveTab('bulk');void loadBulkReceipts();}}>Bulk distribution</button>
             <button type="button" className={activeTab==='auto'?'active':''} aria-pressed={activeTab==='auto'} onClick={()=>setActiveTab('auto')}>Auto-Sprayer</button>
           </nav>
-          {emailVerified && <div className="ms-schedule-status ms-verification-active"><LockKeyhole size={18}/><div><b>One-time email verification active</b><p>Your Lagos Babies email authorization is shared across Single Transfer, Bulk Distribution and Auto-Sprayer. LagosLife may still request a fresh security code if its session expires or it requires extra verification.</p></div></div>}
+          {emailVerified && <div className="ms-schedule-status ms-verification-active"><LockKeyhole size={18}/><div><b>One-time email verification active</b><p>Your email verification applies to all three transfer modes on this device. A new device must verify separately. LagosLife may still request a fresh security code if its session expires or it requires extra verification.</p></div></div>}
           {activeTab==='single' && <div className="ms-card">
             <div className="ms-card-heading"><ArrowUpRight size={22}/><div><h2>Send money</h2><p>Transfers are deducted from your real LagosLife game wallet.</p></div></div>
             {renderNotice('recipient')}
