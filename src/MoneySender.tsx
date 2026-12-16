@@ -587,7 +587,7 @@ export default function MoneySender() {
                 <div className="ms-amount-presets" aria-label="Suggested amounts">
                   {['1B','50B','100B','500B','1T','2T'].map(value=><button type="button" key={value} className={amount===value?'active':''} onClick={()=>setAmount(value)}>{value}</button>)}
                 </div>
-                <small className="ms-amount-help">Suggestions only. Enter any positive whole-number amount. B = billion · T = trillion.</small>
+                <small className="ms-amount-help">Suggestions only. Enter any positive whole-number amount. B = billion · T = trillion. Transfers are limited to 1,000 chunks of up to ₦100B each.</small>
                 <label>TRANSACTION PIN (IF REQUIRED)<input type="password" inputMode="numeric" maxLength={4} value={pin} onChange={e=>setPin(e.target.value.replace(/\D/g,'').slice(0,4))} placeholder="4-digit PIN"/></label>
                 <button className="primary-btn" disabled={busy==='send' || transferRunning}>{busy==='send'?'Starting transfer...':'Confirm & send money'}</button>
               </form>
@@ -641,7 +641,7 @@ export default function MoneySender() {
             <form className="ms-form" onSubmit={sendBulkMoney}>
               <label>RECIPIENT USERNAMES (ONE PER LINE OR COMMA-SEPARATED)<textarea rows={5} value={bulkUsernames} onChange={e=>setBulkUsernames(e.target.value)} placeholder={"PlayerOne\nPlayerTwo\nPlayerThree"} required/></label>
               <label>AMOUNT EACH PLAYER RECEIVES<input type="text" value={bulkAmount} onChange={e=>setBulkAmount(e.target.value.toUpperCase().replace(/[^0-9.BT,]/g,""))} placeholder="e.g. 2B" required/></label>
-              <small className="ms-amount-help">The amount is per recipient, not shared between recipients. Each recipient receives the full amount in one request up to ₦100B; larger amounts are split into 100B chunks.</small>
+              <small className="ms-amount-help">The amount is per recipient, not shared between recipients. Each recipient receives the full amount in one request up to ₦100B; larger amounts are split into 100B chunks. A bulk batch is limited to 1,000 payment chunks across all recipients.</small>
               <label>TRANSACTION PIN (IF REQUIRED)<input type="password" inputMode="numeric" maxLength={4} value={pin} onChange={e=>setPin(e.target.value.replace(/\D/g,'').slice(0,4))} placeholder="4-digit PIN"/></label>
               <button className="primary-btn" disabled={!!busy || transferRunning}>{busy==="bulk-start"?"Checking recipients...":"Review & send bulk transfer"}</button>
             </form>
