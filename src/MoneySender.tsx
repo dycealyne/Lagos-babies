@@ -62,9 +62,6 @@ export default function MoneySender() {
   const [legacyPin, setLegacyPin] = useState('');
   const [transferChunks, setTransferChunks] = useState<Result[]>([]);
   const [transferRunning, setTransferRunning] = useState(false);
-  const [emailVerified, setEmailVerified] = useState(false);
-  const [emailCode, setEmailCode] = useState('');
-  const [emailCodeSent, setEmailCodeSent] = useState(false);
   const [bulkUsernames, setBulkUsernames] = useState('');
   const [bulkAmount, setBulkAmount] = useState('');
   const [bulkReceipts, setBulkReceipts] = useState<Result[]>([]);
@@ -76,7 +73,14 @@ export default function MoneySender() {
 
   function showNotice(key: string, message: string) { setNotices(previous => ({ ...previous, [key]: { message, error: false } })); }
   function setNoticeError(key: string, error: boolean) { setNotices(previous => ({ ...previous, [key]: { message: previous[key]?.message || '', error } })); }
-  function renderNotice(key: string) { const item = notices[key]; return item?.message ? <div role="status" aria-live="polite" className={'ms-notice '+(item.error?'error':'')}><span>{item.error?<CircleAlert size={17}/>:<CheckCircle2 size={17}/>}</span>{key==='progress' && cooldownSeconds>0 && item.message.startsWith('Please wait ') ? `Please wait ${cooldownSeconds}s before sending again from this LagosLife account.` : item.message}</div> : null; }
+  function renderNotice(key: string) { const item = notices[key]; return item?.message ? <div key={key+'-'+item.message} role="status" aria-live="polite" className={'ms-notice '+(item.error?'error':'')}><span>{item.error?<CircleAlert size={17}/>:<CheckCircle2 size={17}/>}</span>{key==='progress' && cooldownSeconds>0 && item.message.startsWith('Please wait ') ? `Please wait ${cooldownSeconds}s before sending again from this LagosLife account.` : item.message}</div> : null; }
+
+  useEffect(() => {
+    const timers = Object.entries(notices).map(([key, item]) => window.setTimeout(() => {
+      setNotices(previous => previous[key] === item ? Object.fromEntries(Object.entries(previous).filter(([noticeKey]) => noticeKey !== key)) : previous);
+    }, 8000));
+    return () => timers.forEach(timer => window.clearTimeout(timer));
+  }, [notices]);
 
   useEffect(() => {
     if (cooldownSeconds <= 0) return;
@@ -275,7 +279,6 @@ export default function MoneySender() {
     callMoneySender({ action: 'me' }).then(async () => {
       if (!active) return;
       setConnected(true);
-      try { const verification = await callMoneySender({ action:'email_verification_status' }); if (active) { setEmailVerified(Boolean(verification.verified)); setEmailCodeSent(Boolean(verification.codePending)); } } catch { /* verification status can be loaded after migration */ }
       try { const b = await callMoneySender({ action: 'balance' }); if (active) setBalance(b); }
       catch { /* show connect prompt if the session expired */ }
       try { const legacy = await callMoneySender({ action:'legacy_pending_transfer' }); if (active) setLegacyPending(legacy.transfer || null); } catch { /* legacy status can be loaded separately */ }
@@ -303,11 +306,6 @@ export default function MoneySender() {
         showNotice('account', 'LagosLife requires an additional verification step.');
       } else {
         setConnected(true);
-        try {
-          const verification = await callMoneySender({action:'email_verification_status'});
-          setEmailVerified(Boolean(verification.verified));
-          setEmailCodeSent(Boolean(verification.codePending));
-        } catch { /* loaded on next refresh */ }
         await refreshBalance();
         await restoreTransferState();
         showNotice('account', 'LagosLife account connected successfully.');
@@ -323,11 +321,6 @@ export default function MoneySender() {
       const result = await callMoneySender({ action: 'complete_login_2fa', code });
       if (!result.authenticated) throw new Error('LagosLife verification was not completed.');
       setTwoFactor(false); setCode(''); setConnected(true);
-      try {
-        const verification = await callMoneySender({action:'email_verification_status'});
-        setEmailVerified(Boolean(verification.verified));
-        setEmailCodeSent(Boolean(verification.codePending));
-      } catch { /* verification status can be restored after refresh */ }
       await refreshBalance();
       await restoreTransferState();
       showNotice('account', 'LagosLife account connected successfully.'); setNoticeError('account', false);
@@ -335,35 +328,6 @@ export default function MoneySender() {
     finally { setBusy(''); }
   }
 
-  async function requestFirstTransferEmailCode() {
-    setBusy('email-send');
-    try {
-      const result = await callMoneySender({ action:'send_first_transfer_email_code' });
-      if (result.verified) {
-        setEmailVerified(true);
-        setEmailCodeSent(false);
-        setEmailCode('');
-        showNotice('email', 'This browser device is already email-verified. You can now make Money Sender transfers.');
-      } else {
-        setEmailCodeSent(Boolean(result.sent));
-        showNotice('email', result.message || 'A verification code has been sent to your confirmed account email.');
-      }
-      setNoticeError('email', false);
-    } catch (e:any) { showNotice('email', e.message || 'Could not send the email code.'); setNoticeError('email', true); }
-    finally { setBusy(''); }
-  }
-
-  async function verifyFirstTransferEmail(e: React.FormEvent) {
-    e.preventDefault();
-    setBusy('email-verify');
-    try {
-      const result = await callMoneySender({ action:'verify_first_transfer_email_code', code:emailCode });
-      if (!result.verified) throw new Error('Email verification was not completed.');
-      setEmailVerified(true); setEmailCode('');
-      showNotice('email', 'Email verified. You can now make Money Sender transfers.'); setNoticeError('email', false);
-    } catch (e:any) { showNotice('email', e.message || 'Email verification failed.'); setNoticeError('email', true); }
-    finally { setBusy(''); }
-  }
   async function loadBulkReceipts() {
     try { const result = await callMoneySender({action:'bulk_receipts'}); setBulkReceipts(result.batches || []); setBulkReceiptRecipients(result.recipients || []); } catch { /* receipt history becomes available after its migration */ }
   }
@@ -405,8 +369,8 @@ export default function MoneySender() {
   }
 
   async function resumeQueuedBulk(batch: Result, rows: Result[]) {
-    if (!connected || !emailVerified) {
-      showNotice('bulk', 'Reconnect LagosLife and verify this browser device before continuing the batch.');
+    if (!connected) {
+      showNotice('bulk', 'Reconnect your LagosLife account before continuing the batch.');
       setNoticeError('bulk', true);
       return;
     }
@@ -447,7 +411,6 @@ export default function MoneySender() {
     e.preventDefault();
     const names = bulkUsernames.split(/[\\n,;]+/).map(x=>x.trim()).filter(Boolean);
     const perPlayer = parseAmount(bulkAmount);
-    if (!emailVerified) { showNotice('bulk', 'Verify your Lagos Babies email before starting a transfer.'); setNoticeError('bulk', true); return; }
     if (!names.length || names.length>100) { showNotice('bulk', 'Enter between 1 and 100 usernames.'); setNoticeError('bulk', true); return; }
     if (new Set(names.map(x=>x.toLowerCase())).size!==names.length) { showNotice('bulk', 'Remove duplicate usernames before continuing.'); setNoticeError('bulk', true); return; }
     if (!Number.isSafeInteger(perPlayer) || perPlayer<=0) { showNotice('bulk', 'Enter a valid amount per player, such as 2B or 1T.'); setNoticeError('bulk', true); return; }
@@ -540,21 +503,6 @@ export default function MoneySender() {
         <div><span className="section-kicker">LAGOS BABIES · PLAYER SERVICES</span><h1>Money <em>Sender</em></h1><p>Send directly from your LagosLife game wallet to another LagosLife player.</p></div>
       </div>
       <div className="ms-security-note"><LockKeyhole size={17}/><span>Your LagosLife session is encrypted and handled by the secure server. Lagos Babies points are not used for these transfers.</span></div>
-      {connected && !emailVerified && (
-        <div className="ms-card ms-email-verification">
-          <div className="ms-card-heading"><LockKeyhole size={22}/><div><h2>Verify your email once</h2><p>Before your first Money Sender transfer, we send one 6-digit code to your confirmed Lagos Babies email. This verification is saved for this browser device and shared by Single Transfer, Bulk Distribution and Auto-Sprayer. A new device must verify separately. It remains active on this device even if you disconnect LagosLife.</p></div></div>
-          {renderNotice('email')}
-          {!emailCodeSent ? (
-            <button type="button" className="primary-btn" onClick={requestFirstTransferEmailCode} disabled={!!busy}>{busy==="email-send"?"Sending code...":"Send verification code"}</button>
-          ) : (
-            <form className="ms-form" onSubmit={verifyFirstTransferEmail}>
-              <label>6-DIGIT EMAIL CODE<input value={emailCode} onChange={e=>setEmailCode(e.target.value.replace(/\D/g,"").slice(0,6))} inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="Enter code from your email" required/></label>
-              <button className="primary-btn" disabled={busy==="email-verify" || emailCode.length!==6}>{busy==="email-verify"?"Verifying...":"Verify email"}</button>
-              <button type="button" className="ms-secondary-btn" onClick={requestFirstTransferEmailCode} disabled={!!busy}>Resend code</button>
-            </form>
-          )}
-        </div>
-      )}
       {restoringSession ? (
         <div className="ms-card"><div className="ms-card-heading"><RefreshCw size={22}/><div><h2>Restoring your session</h2><p>Checking your saved LagosLife connection. You will stay signed in after refreshing while your secure session remains valid.</p></div></div></div>
       ) : !connected ? (
@@ -599,7 +547,6 @@ export default function MoneySender() {
             <button type="button" className={activeTab==='bulk'?'active':''} aria-pressed={activeTab==='bulk'} onClick={()=>{setActiveTab('bulk');void loadBulkReceipts();}}>Bulk distribution</button>
             <button type="button" className={activeTab==='auto'?'active':''} aria-pressed={activeTab==='auto'} onClick={()=>setActiveTab('auto')}>Auto-Sprayer</button>
           </nav>
-          {emailVerified && <div className="ms-schedule-status ms-verification-active"><LockKeyhole size={18}/><div><b>One-time email verification active</b><p>Your email verification applies to all three transfer modes on this device. A new device must verify separately. LagosLife may still request a fresh security code if its session expires or it requires extra verification.</p></div></div>}
           {activeTab==='single' && <div className="ms-card">
             <div className="ms-card-heading"><ArrowUpRight size={22}/><div><h2>Send money</h2><p>Transfers are deducted from your real LagosLife game wallet.</p></div></div>
             {renderNotice('recipient')}
@@ -608,7 +555,7 @@ export default function MoneySender() {
               <label>RECIPIENT LAGOSLIFE USERNAME<input value={recipient} onChange={e=>{setRecipient(e.target.value);setVerifiedRecipient(null);}} placeholder="Enter exact username" required/></label>
               <button className="ms-secondary-btn" disabled={busy==='lookup' || !recipient.trim()}>{busy==='lookup'?'Checking...':'Verify recipient'}</button>
             </form>
-            {verifiedRecipient && emailVerified && (
+            {verifiedRecipient && (
               <form className="ms-form ms-transfer-form" onSubmit={sendMoney}>
                 <div className="ms-recipient"><CheckCircle2 size={18}/><div><b>@{verifiedRecipient.username}</b><small>Verified LagosLife player</small></div></div>
                 <label>AMOUNT TO SEND (₦)<input type="text" inputMode="text" value={amount} onChange={e=>setAmount(e.target.value.toUpperCase().replace(/[^0-9.BT,]/g,''))} placeholder="e.g. 1B, 50B or 1T" required/></label>
