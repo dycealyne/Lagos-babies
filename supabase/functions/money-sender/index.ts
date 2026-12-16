@@ -256,9 +256,10 @@ Deno.serve(async req => {
     }
 
     if (action === "start_bulk_transfer") {
-      const usernames = Array.isArray(input.usernames) ? input.usernames.map((x:any)=>String(x).trim()).filter(Boolean) : [];
+      const usernames = Array.isArray(input.usernames) ? input.usernames.map((x:any)=>String(x).trim().replace(/^@/,"")).filter(Boolean) : [];
       const amount = Number(input.amountEach);
       if (!usernames.length || usernames.length>100) return json({error:"Enter between 1 and 100 recipient usernames."},400);
+      if (usernames.some((name:string)=>name.length>40)) return json({error:"Each recipient username must be 40 characters or fewer."},400);
       if (new Set(usernames.map((x:string)=>x.toLowerCase())).size!==usernames.length) return json({error:"Remove duplicate usernames before continuing."},400);
       if (!Number.isSafeInteger(amount) || amount<=0) return json({error:"Enter a valid positive whole-number amount per recipient."},400);
       if (!Number.isSafeInteger(amount * usernames.length)) return json({error:"The combined bulk total is too large to calculate safely. Reduce the amount or recipient count."},400);
@@ -337,6 +338,22 @@ Deno.serve(async req => {
       const { data: emailGate, error: emailGateError } = await supabase.from("money_sender_device_email_verifications").select("verified_at").eq("user_id",uid).eq("device_id",deviceId).maybeSingle();
       if (emailGateError) throw emailGateError;
       if (!emailGate?.verified_at) return json({error:"Verify your Lagos Babies email before your first Money Sender transfer.",requiresEmailVerification:true},403);
+
+      const hasBulkLink = Boolean(input.bulkBatchId || input.bulkRecipientId);
+      if (hasBulkLink && (!input.bulkBatchId || !input.bulkRecipientId)) return json({error:"Both bulk batch and recipient references are required."},400);
+      if (hasBulkLink) {
+        const { data: bulkRow, error: bulkRowError } = await supabase.from("money_sender_bulk_recipients")
+          .select("id,batch_id,recipient_username,recipient_player_id,amount,status,transfer_job_id")
+          .eq("id",input.bulkRecipientId).eq("batch_id",input.bulkBatchId).eq("user_id",uid).maybeSingle();
+        if (bulkRowError) throw bulkRowError;
+        if (!bulkRow) return json({error:"The selected bulk recipient does not belong to this account or batch."},404);
+        if (bulkRow.status !== "queued" || bulkRow.transfer_job_id) return json({error:"This bulk recipient has already been started or requires receipt review."},409);
+        if (String(bulkRow.recipient_player_id) !== recipientId
+          || String(bulkRow.recipient_username).toLowerCase() !== recipientUsername.toLowerCase()
+          || String(bulkRow.amount) !== String(amount)) {
+          return json({error:"The transfer details do not match the saved bulk recipient. Refresh the receipt and try again."},409);
+        }
+      }
 
       const { data: activeJobs, error: jobsError } = await supabase.from("money_sender_transfer_jobs")
         .select("id,status").eq("user_id",uid).in("status",["running","paused","unknown"]).order("created_at",{ascending:false}).limit(1);
