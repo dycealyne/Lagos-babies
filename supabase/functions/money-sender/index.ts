@@ -715,7 +715,7 @@ Deno.serve(async req => {
                 .eq("id",refreshed.bulk_batch_id).eq("user_id",uid));
             } else {
               await checkDbWrite(supabase.from("money_sender_bulk_batches")
-                .update({status:finalStatus==="unknown"?"unknown":"partial",updated_at:new Date().toISOString()})
+                .update({status:"partial",updated_at:new Date().toISOString()})
                 .eq("id",refreshed.bulk_batch_id).eq("user_id",uid));
             }
           }
