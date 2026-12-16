@@ -2349,3 +2349,13 @@ body,.app-shell{background:var(--bg);color:#26352f}
   .money-sender-page .ms-receipt-row {grid-template-columns:minmax(0,1fr) auto}
   .money-sender-page .ms-receipt-row small {grid-column:1/-1}
 }
+
+/* Money Sender notices automatically fade and dismiss after a short pause. */
+@keyframes money-sender-notice-fade {
+  0%, 78% { opacity: 1; transform: translateY(0); }
+  100% { opacity: 0; transform: translateY(-4px); }
+}
+.money-sender-page .ms-notice { animation: money-sender-notice-fade 8s ease forwards; }
+@media (prefers-reduced-motion: reduce) {
+  .money-sender-page .ms-notice { animation: none; }
+}
