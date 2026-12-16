@@ -138,5 +138,5 @@ revoke all on function private.money_sender_prepare_due_schedule_runs(integer) f
 select cron.schedule(
   'money-sender-auto-sprayer-due-runs',
   '* * * * *',
-  $ select private.money_sender_prepare_due_schedule_runs(5); $
+  $$ select private.money_sender_prepare_due_schedule_runs(5); $$
 );
