@@ -1150,11 +1150,13 @@ Deno.serve(async req => {
       const runRecipients:any[]=[];
       for(const page of runRecipientPages){if(page.error) throw page.error; runRecipients.push(...(page.data||[]));}
       const bulkRecipientIds=runRecipients.map((row:any)=>row.bulk_recipient_id).filter(Boolean);
+      let bulkRowsForRuns:any[]=[];
       if(bulkRecipientIds.length){
         const {data:bulkRows,error:bulkRowsError}=await supabase.from("money_sender_bulk_recipients").select("id,status,confirmed_amount").eq("user_id",uid).in("id",bulkRecipientIds);
         if(bulkRowsError) throw bulkRowsError;
+        bulkRowsForRuns=bulkRows||[];
         for(const row of runRecipients){
-          const bulkRow=(bulkRows||[]).find((item:any)=>item.id===row.bulk_recipient_id);
+          const bulkRow=bulkRowsForRuns.find((item:any)=>item.id===row.bulk_recipient_id);
           if(!bulkRow) continue;
           const mapped=bulkRow.status==="completed"?"succeeded":(["queued","processing","failed","unknown","cancelled"].includes(bulkRow.status)?bulkRow.status:row.status);
           row.status=mapped;
@@ -1165,19 +1167,32 @@ Deno.serve(async req => {
         if(!run.bulk_batch_id) continue;
         const {data:batch,error:batchError}=await supabase.from("money_sender_bulk_batches").select("status").eq("id",run.bulk_batch_id).eq("user_id",uid).maybeSingle();
         if(batchError) throw batchError;
+        const parent=(schedules||[]).find((item:any)=>item.id===run.schedule_id);
+        const now=new Date().toISOString();
         if(batch?.status==="completed") {
           run.status="completed";
           const confirmed=runRecipients.filter((row:any)=>row.run_id===run.id && row.status==="succeeded").reduce((sum:number,row:any)=>sum+Number(row.amount||0),0);
           run.confirmed_total=String(confirmed);
-          await checkDbWrite(supabase.from("money_sender_schedule_runs").update({status:"completed",confirmed_total:String(confirmed),completed_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",run.id).eq("user_id",uid));
-          const parent=(schedules||[]).find((item:any)=>item.id===run.schedule_id);
+          await checkDbWrite(supabase.from("money_sender_schedule_runs").update({status:"completed",confirmed_total:String(confirmed),completed_at:now,updated_at:now}).eq("id",run.id).eq("user_id",uid));
           if(parent && !parent.next_run_at){
             parent.status="completed"; parent.enabled=false;
-            await checkDbWrite(supabase.from("money_sender_schedules").update({status:"completed",enabled:false,last_run_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",parent.id).eq("user_id",uid));
+            await checkDbWrite(supabase.from("money_sender_schedules").update({status:"completed",enabled:false,last_run_at:now,updated_at:now}).eq("id",parent.id).eq("user_id",uid));
           }
         } else if(batch?.status==="unknown") {
           run.status="unknown";
-          await checkDbWrite(supabase.from("money_sender_schedule_runs").update({status:"unknown",last_error:"A payment outcome needs manual review.",updated_at:new Date().toISOString()}).eq("id",run.id).eq("user_id",uid));
+          if(parent){parent.status="needs_attention";parent.enabled=false;}
+          await checkDbWrite(supabase.from("money_sender_schedule_runs").update({status:"unknown",last_error:"A payment outcome needs manual review.",updated_at:now}).eq("id",run.id).eq("user_id",uid));
+          if(parent) await checkDbWrite(supabase.from("money_sender_schedules").update({status:"needs_attention",enabled:false,last_error:"A payment outcome needs manual review.",updated_at:now}).eq("id",parent.id).eq("user_id",uid));
+        } else if(batch?.status==="partial" || batch?.status==="failed") {
+          const linked=runRecipients.filter((row:any)=>row.run_id===run.id && row.bulk_recipient_id).map((row:any)=>bulkRowsForRuns.find((item:any)=>item.id===row.bulk_recipient_id)).filter(Boolean);
+          const stillQueued=linked.some((row:any)=>["queued","processing"].includes(row.status));
+          const hasUnknown=linked.some((row:any)=>row.status==="unknown");
+          if(!stillQueued){
+            run.status=hasUnknown?"unknown":"partial";
+            if(parent){parent.status="needs_attention";parent.enabled=false;}
+            await checkDbWrite(supabase.from("money_sender_schedule_runs").update({status:run.status,last_error:hasUnknown?"A payment outcome needs manual review.":"The batch ended before all scheduled recipients were confirmed.",updated_at:now}).eq("id",run.id).eq("user_id",uid));
+            if(parent) await checkDbWrite(supabase.from("money_sender_schedules").update({status:"needs_attention",enabled:false,last_error:"Review the last scheduled payment run before resuming.",updated_at:now}).eq("id",parent.id).eq("user_id",uid));
+          }
         }
       }
       return json({schedules,recipients,runs,runRecipients,automaticExecutionEnabled:false,manualConfirmationRequired:true});
