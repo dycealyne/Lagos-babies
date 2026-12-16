@@ -59,6 +59,7 @@ export default function MoneySender() {
   const [bulkReceipts, setBulkReceipts] = useState<Result[]>([]);
   const [bulkReceiptRecipients, setBulkReceiptRecipients] = useState<Result[]>([]);
   const [bulkBatchOpen, setBulkBatchOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState<'single' | 'bulk' | 'auto'>('single');
   const stopRunRef = useRef(false);
 
   function showNotice(key: string, message: string) { setNotices(previous => ({ ...previous, [key]: { message, error: previous[key]?.error || false } })); }
@@ -467,7 +468,12 @@ export default function MoneySender() {
             <button className="ms-icon-btn" onClick={refreshBalance} disabled={!!busy}><RefreshCw size={17}/></button>
           </div>
           {renderNotice('balance')}
-          <div className="ms-card">
+          <nav className="ms-tabs" aria-label="Money Sender options">
+            <button type="button" className={activeTab==='single'?'active':''} aria-pressed={activeTab==='single'} onClick={()=>setActiveTab('single')}>Single transfer</button>
+            <button type="button" className={activeTab==='bulk'?'active':''} aria-pressed={activeTab==='bulk'} onClick={()=>setActiveTab('bulk')}>Bulk distribution</button>
+            <button type="button" className={activeTab==='auto'?'active':''} aria-pressed={activeTab==='auto'} onClick={()=>setActiveTab('auto')}>Auto-Sprayer</button>
+          </nav>
+          {activeTab==='single' && <div className="ms-card">
             <div className="ms-card-heading"><ArrowUpRight size={22}/><div><h2>Send money</h2><p>Transfers are deducted from your real LagosLife game wallet.</p></div></div>
             {renderNotice('recipient')}
             {renderNotice('single')}
@@ -494,7 +500,7 @@ export default function MoneySender() {
                 <button className="primary-btn" disabled={busy==='step2fa' || stepCode.length!==6}>{busy==='step2fa'?'Verifying & sending...':'Verify & continue transfer'}</button>
               </form>
             )}
-          </div>
+          </div>}
           {transferJob && (
             <div className="ms-card ms-transfer-progress">
               {renderNotice('progress')}
@@ -529,7 +535,7 @@ export default function MoneySender() {
               {transferJob.status==='unknown' && <small className="ms-amount-help">A chunk has an uncertain outcome. Check your LagosLife wallet/ledger before taking further action. Do not resend it.</small>}
             </div>
           )}
-          <div className="ms-card ms-bulk-card">
+          {activeTab==='bulk' && <div className="ms-card ms-bulk-card">
             <div className="ms-card-heading"><WalletCards size={22}/><div><h2>Bulk transfer</h2><p>Enter one amount and every listed player receives that same amount. Maximum 100 usernames per batch.</p></div></div>
             {renderNotice('bulk')}
             <form className="ms-form" onSubmit={sendBulkMoney}>
@@ -556,6 +562,12 @@ export default function MoneySender() {
               </div>
             </details>
           </div>
+          </div>}
+          {activeTab==='auto' && <div className="ms-card ms-auto-card">
+            <div className="ms-card-heading"><RefreshCw size={22}/><div><h2>Auto-Sprayer</h2><p>Schedule equal-amount distributions to one player or a list of players.</p></div></div>
+            <div className="ms-schedule-status"><LockKeyhole size={20}/><div><b>Scheduling is being prepared securely</b><p>One-time, daily, weekly and monthly schedules will use Nigeria time (WAT). The system must be able to verify each run and prevent duplicate payments before scheduling can be enabled.</p></div></div>
+            <p className="ms-amount-help">No schedule has been created and no money will be sent from this section yet. Your existing Single Transfer and Bulk Distribution tools remain available.</p>
+          </div>}
           <div className="ms-card ms-disconnect"><div><b>LagosLife account connected</b><small>Disconnect when you finish using Money Sender.</small></div><button className="ms-secondary-btn" onClick={disconnect} disabled={!!busy}>{busy==='logout'?'Disconnecting...':'Disconnect'}</button></div>
         </>
       )}
