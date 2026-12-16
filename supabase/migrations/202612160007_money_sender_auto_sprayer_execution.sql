@@ -99,6 +99,22 @@ begin
       v_next := v_next_local at time zone 'Africa/Lagos';
     end if;
 
+    -- If a player confirms a run late, skip missed calendar occurrences rather
+    -- than building a backlog of old payment runs.
+    while v_next is not null and v_next <= now() loop
+      if s.frequency = 'daily' then
+        v_next_local := (v_next at time zone 'Africa/Lagos')::date + 1 + s.schedule_time;
+      elsif s.frequency = 'weekly' then
+        v_next_local := (v_next at time zone 'Africa/Lagos')::date + 7 + s.schedule_time;
+      elsif s.frequency = 'monthly' then
+        v_next_local := (
+          date_trunc('month', v_next at time zone 'Africa/Lagos')::date
+          + interval '1 month'
+        )::date + (s.day_of_month - 1) + s.schedule_time;
+      end if;
+      v_next := v_next_local at time zone 'Africa/Lagos';
+    end loop;
+
     if s.end_at is not null and v_next is not null and v_next > s.end_at then
       v_next := null;
     end if;
