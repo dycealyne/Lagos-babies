@@ -1,10 +1,11 @@
--- Auto-Sprayer execution ledger, atomic claims, and private scheduler.
--- Payments remain disabled until a player explicitly activates a schedule.
+-- Auto-Sprayer due-run queue and explicit player confirmation.
+-- This scheduler NEVER sends money. A player must open the site and confirm
+-- each due run through the existing interactive Bulk Distribution flow.
 create extension if not exists pg_cron;
-create extension if not exists pg_net with schema extensions;
 
 alter table public.money_sender_schedule_runs
-  add constraint money_sender_schedule_runs_id_user_unique unique (id, user_id);
+  add constraint money_sender_schedule_runs_id_user_unique unique (id, user_id),
+  add column if not exists bulk_batch_id uuid references public.money_sender_bulk_batches(id) on delete set null;
 
 create table if not exists public.money_sender_schedule_run_recipients (
   id uuid primary key default gen_random_uuid(),
@@ -16,11 +17,8 @@ create table if not exists public.money_sender_schedule_run_recipients (
   amount numeric(30,0) not null check (amount > 0),
   sort_order integer not null check (sort_order between 1 and 100),
   status text not null default 'pending'
-    check (status in ('pending','processing','succeeded','failed','needs_attention','unknown','cancelled')),
-  transfer_id uuid references public.money_sender_transfers(id) on delete set null,
-  provider_response jsonb,
-  started_at timestamptz,
-  completed_at timestamptz,
+    check (status in ('pending','queued','processing','succeeded','failed','unknown','cancelled')),
+  bulk_recipient_id uuid references public.money_sender_bulk_recipients(id) on delete set null,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   foreign key (run_id, user_id) references public.money_sender_schedule_runs(id, user_id) on delete cascade,
@@ -38,44 +36,8 @@ alter table public.money_sender_schedule_run_recipients enable row level securit
 revoke all on public.money_sender_schedule_run_recipients from anon, authenticated;
 grant all on public.money_sender_schedule_run_recipients to service_role;
 
--- A scheduler token is generated inside Postgres and stored only in Vault.
-do $$
-begin
-  if not exists (
-    select 1 from vault.decrypted_secrets
-    where name = 'money_sender_scheduler_token'
-  ) then
-    perform vault.create_secret(
-      encode(extensions.gen_random_bytes(32), 'hex'),
-      'money_sender_scheduler_token',
-      'Private token used only by the Auto-Sprayer pg_cron worker'
-    );
-  end if;
-end
-$$;
-
-create or replace function public.money_sender_scheduler_authorized(p_token text)
-returns boolean
-language sql
-security definer
-set search_path = ''
-as $$
-  select coalesce(
-    p_token is not null
-    and length(p_token) >= 48
-    and exists (
-      select 1 from vault.decrypted_secrets
-      where name = 'money_sender_scheduler_token'
-        and decrypted_secret = p_token
-    ),
-    false
-  );
-$$;
-revoke all on function public.money_sender_scheduler_authorized(text) from public, anon, authenticated;
-grant execute on function public.money_sender_scheduler_authorized(text) to service_role;
-
-create or replace function public.money_sender_claim_due_schedule_runs(p_limit integer default 1)
-returns table(run_id uuid, schedule_id uuid, user_id uuid, device_id uuid)
+create or replace function public.money_sender_prepare_due_schedule_runs(p_limit integer default 5)
+returns integer
 language plpgsql
 security definer
 set search_path = ''
@@ -86,6 +48,7 @@ declare
   v_run_number bigint;
   v_next_local timestamp;
   v_next timestamptz;
+  v_created integer := 0;
 begin
   for s in
     select sc.*
@@ -101,7 +64,7 @@ begin
       )
     order by sc.next_run_at
     for update skip locked
-    limit greatest(1, least(coalesce(p_limit,1),3))
+    limit greatest(1, least(coalesce(p_limit,5),20))
   loop
     select coalesce(max(run_number),0)+1 into v_run_number
     from public.money_sender_schedule_runs
@@ -144,74 +107,18 @@ begin
     set next_run_at = v_next, updated_at = now()
     where id = s.id and user_id = s.user_id;
 
-    run_id := v_run_id;
-    schedule_id := s.id;
-    user_id := s.user_id;
-    device_id := s.device_id;
-    return next;
+    v_created := v_created + 1;
   end loop;
+  return v_created;
 end;
 $$;
-revoke all on function public.money_sender_claim_due_schedule_runs(integer) from public, anon, authenticated;
-grant execute on function public.money_sender_claim_due_schedule_runs(integer) to service_role;
+revoke all on function public.money_sender_prepare_due_schedule_runs(integer) from public, anon, authenticated;
+grant execute on function public.money_sender_prepare_due_schedule_runs(integer) to service_role;
 
-create or replace function public.money_sender_claim_next_schedule_recipient(p_run_id uuid)
-returns setof public.money_sender_schedule_run_recipients
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare
-  v_id uuid;
-  v_row public.money_sender_schedule_run_recipients%rowtype;
-begin
-  select r.id into v_id
-  from public.money_sender_schedule_run_recipients r
-  join public.money_sender_schedule_runs run on run.id = r.run_id and run.user_id = r.user_id
-  join public.money_sender_schedules s on s.id = r.schedule_id and s.user_id = r.user_id
-  where r.run_id = p_run_id
-    and r.status = 'pending'
-    and run.status in ('queued','running')
-    and s.enabled = true
-    and s.status = 'active'
-  order by r.sort_order
-  for update of r skip locked
-  limit 1;
-
-  if v_id is null then
-    return;
-  end if;
-
-  update public.money_sender_schedule_run_recipients
-  set status = 'processing', started_at = now(), updated_at = now()
-  where id = v_id
-  returning * into v_row;
-
-  update public.money_sender_schedule_runs
-  set status = 'running', started_at = coalesce(started_at,now()), updated_at = now()
-  where id = p_run_id and status = 'queued';
-
-  return next v_row;
-end;
-$$;
-revoke all on function public.money_sender_claim_next_schedule_recipient(uuid) from public, anon, authenticated;
-grant execute on function public.money_sender_claim_next_schedule_recipient(uuid) to service_role;
-
--- The cron tick runs once per minute. One recipient is processed per tick so
--- the existing LagosLife account cooldown is never bypassed.
+-- Runs are prepared every minute. They remain queued until the owner manually
+-- reviews the total and confirms the payment batch in the website.
 select cron.schedule(
-  'money-sender-auto-sprayer-worker',
+  'money-sender-auto-sprayer-due-runs',
   '* * * * *',
-  $cron$
-    select net.http_post(
-      url := 'https://uqljpfnodppupbbixqnf.supabase.co/functions/v1/money-sender-scheduler',
-      headers := jsonb_build_object(
-        'Content-Type','application/json',
-        'x-money-sender-scheduler',
-        (select decrypted_secret from vault.decrypted_secrets where name = 'money_sender_scheduler_token')
-      ),
-      body := '{}'::jsonb,
-      timeout_milliseconds := 15000
-    );
-  $cron$
+  $$ select public.money_sender_prepare_due_schedule_runs(5); $$
 );
