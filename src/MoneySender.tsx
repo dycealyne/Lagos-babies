@@ -535,7 +535,7 @@ export default function MoneySender() {
               {transferJob.status==='unknown' && <small className="ms-amount-help">A chunk has an uncertain outcome. Check your LagosLife wallet/ledger before taking further action. Do not resend it.</small>}
             </div>
           )}
-          {activeTab==='bulk' && <div className="ms-card ms-bulk-card">
+          {activeTab==='bulk' && <><div className="ms-card ms-bulk-card">
             <div className="ms-card-heading"><WalletCards size={22}/><div><h2>Bulk transfer</h2><p>Enter one amount and every listed player receives that same amount. Maximum 100 usernames per batch.</p></div></div>
             {renderNotice('bulk')}
             <form className="ms-form" onSubmit={sendBulkMoney}>
@@ -561,8 +561,7 @@ export default function MoneySender() {
                 })}
               </div>
             </details>
-          </div>
-          </div>}
+          </div></>}
           {activeTab==='auto' && <div className="ms-card ms-auto-card">
             <div className="ms-card-heading"><RefreshCw size={22}/><div><h2>Auto-Sprayer</h2><p>Schedule equal-amount distributions to one player or a list of players.</p></div></div>
             <div className="ms-schedule-status"><LockKeyhole size={20}/><div><b>Scheduling is being prepared securely</b><p>One-time, daily, weekly and monthly schedules will use Nigeria time (WAT). The system must be able to verify each run and prevent duplicate payments before scheduling can be enabled.</p></div></div>
