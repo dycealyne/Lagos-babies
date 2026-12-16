@@ -476,6 +476,7 @@ Deno.serve(async req => {
     }
 
     if (action === "process_transfer_chunk") {
+      if (!cookie) return json({error:"Your LagosLife session on this device has expired. Reconnect before continuing this transfer."},401);
       const jobId = String(input.transferId || "");
       const pin = String(input.pin || "");
       if (pin && !/^\\d{4}$/.test(pin)) return json({error:"Transaction PIN must contain 4 digits."},400);
@@ -607,6 +608,9 @@ Deno.serve(async req => {
     }
 
     if (action === "send") {
+      const { data: emailGate, error: emailGateError } = await supabase.from("money_sender_device_email_verifications").select("verified_at").eq("user_id",uid).eq("device_id",deviceId).maybeSingle();
+      if (emailGateError) throw emailGateError;
+      if (!emailGate?.verified_at) return json({error:"Verify your Lagos Babies email on this device before sending.",requiresEmailVerification:true},403);
       const { data: activeJobs, error: activeJobsError } = await supabase.from("money_sender_transfer_jobs")
         .select("id,status").eq("user_id",uid).in("status",["running","paused","unknown"]).limit(1);
       if (activeJobsError) throw activeJobsError;
