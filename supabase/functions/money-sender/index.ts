@@ -411,7 +411,7 @@ Deno.serve(async req => {
       const { data: job, error: createJobError } = await supabase.from("money_sender_transfer_jobs").insert({
         user_id:uid,recipient_username:recipientUsername,recipient_player_id:recipientId,
         total_amount:String(amount),chunk_count:chunkCount,status:"running",bulk_batch_id:input.bulkBatchId || null,bulk_recipient_id:input.bulkRecipientId || null
-      }).select("id,user_id,recipient_username,recipient_player_id,total_amount,chunk_count,confirmed_amount,status,cancel_requested,created_at,updated_at").single();
+      }).select("id,user_id,recipient_username,recipient_player_id,total_amount,chunk_count,confirmed_amount,status,cancel_requested,bulk_batch_id,bulk_recipient_id,created_at,updated_at").single();
       if (createJobError) {
         if (createJobError.code === "23505") return json({error:"Another transfer has just started for this LagosLife account. Refresh the transfer status before trying again."},409);
         throw createJobError;
