@@ -126,6 +126,9 @@ export default function MoneySender() {
             } else if (snapshot.job?.status === 'paused') {
               showNotice('progress', 'Transfer paused. Confirmed chunks remain sent; resume when ready.');
               setNoticeError('progress', false);
+            } else if (snapshot.job?.status === 'failed') {
+              showNotice('progress', 'LagosLife did not confirm this payment chunk. Check your wallet and transaction history before attempting another transfer.');
+              setNoticeError('progress', true);
             } else {
               showNotice('progress', 'Transfer paused for a safety check. Do not resend an uncertain chunk.');
               setNoticeError('progress', true);
@@ -637,6 +640,7 @@ export default function MoneySender() {
               {transferJob.status==='paused' && <small className="ms-amount-help">Paused safely. Completed chunks remain sent; resuming continues with the next uncompleted chunk.</small>}
               {transferJob.status==='completed' && <small className="ms-amount-help">All chunks were confirmed successfully.</small>}
               {transferJob.status==='cancelled' && <small className="ms-amount-help">Remaining chunks were cancelled. Completed chunks were not reversed.</small>}
+              {transferJob.status==='failed' && <small className="ms-amount-help">LagosLife did not confirm the payment. Check your wallet and transaction history before attempting another transfer.</small>}
               {transferJob.status==='unknown' && <small className="ms-amount-help">A chunk has an uncertain outcome. Check your LagosLife wallet/ledger before taking further action. Do not resend it.</small>}
             </div>
           )}
