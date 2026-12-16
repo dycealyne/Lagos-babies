@@ -78,24 +78,30 @@ async function provider(path: string, cookie: string, method = "GET", body?: unk
 async function readJson(res: Response) {
   return await res.json().catch(() => ({}));
 }
-async function getSession(uid: string) {
-  const { data, error } = await supabase.from("money_sender_sessions").select("*").eq("user_id", uid).maybeSingle();
+function requireDeviceId(value: unknown): string {
+  const id = String(value || "").trim().toLowerCase();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id))
+    throw new Error("This browser device could not be identified. Refresh the page and try again.");
+  return id;
+}
+async function getSession(uid: string, deviceId: string) {
+  const { data, error } = await supabase.from("money_sender_device_sessions").select("*").eq("user_id", uid).eq("device_id", deviceId).maybeSingle();
   if (error) throw error;
   return data;
 }
-async function saveSession(uid: string, cookie: string, challenge?: { value:string; method?:string; to?:string }) {
+async function saveSession(uid: string, deviceId: string, cookie: string, challenge?: { value:string; method?:string; to?:string }) {
   const row: Record<string,unknown> = {
-    user_id:uid, encrypted_cookie:cookie ? await seal(cookie) : null,
+    user_id:uid, device_id:deviceId, encrypted_cookie:cookie ? await seal(cookie) : null,
     encrypted_challenge:challenge?.value ? await seal(challenge.value) : null,
     challenge_method:challenge?.method || null, challenge_to:challenge?.to || null,
     updated_at:new Date().toISOString(),
     expires_at:cookie ? new Date(Date.now() + 12*60*60*1000).toISOString() : null,
   };
-  const { error } = await supabase.from("money_sender_sessions").upsert(row, { onConflict:"user_id" });
+  const { error } = await supabase.from("money_sender_device_sessions").upsert(row, { onConflict:"user_id,device_id" });
   if (error) throw error;
 }
-async function cookieFor(uid:string) {
-  const s = await getSession(uid);
+async function cookieFor(uid:string, deviceId:string) {
+  const s = await getSession(uid, deviceId);
   if (!s?.encrypted_cookie || (s.expires_at && new Date(s.expires_at).getTime() < Date.now())) return "";
   return await unseal(s.encrypted_cookie);
 }
@@ -107,6 +113,7 @@ Deno.serve(async req => {
     const uid = await userId(req);
     const input = await req.json();
     const action = String(input.action || "");
+    const deviceId = requireDeviceId(input.deviceId);
 
     if (action === "login") {
       const username = String(input.username || "").trim();
@@ -123,7 +130,7 @@ Deno.serve(async req => {
       if (needs2fa) {
         const challenge = String(data.challenge || data.data?.challenge || "");
         if (!challenge) return json({error:"LagosLife returned a 2FA challenge without a challenge token."},502);
-        await saveSession(uid,cookie,{value:challenge,method:data.method,to:data.to});
+        await saveSession(uid,deviceId,cookie,{value:challenge,method:data.method,to:data.to});
         return json({twoFactorRequired:true,method:data.method || "unknown",to:data.to || null});
       }
       if (!cookie) return json({error:"LagosLife login succeeded but did not return a session cookie."},502);
@@ -135,7 +142,7 @@ Deno.serve(async req => {
     }
 
     if (action === "complete_login_2fa") {
-      const s = await getSession(uid);
+      const s = await getSession(uid,deviceId);
       if (!s?.encrypted_challenge) return json({error:"No pending LagosLife verification."},400);
       const code = String(input.code || "").trim();
       if (!/^\d{6}$/.test(code)) return json({error:"Enter the 6-digit LagosLife verification code."},400);
@@ -155,7 +162,7 @@ Deno.serve(async req => {
     if (action === "elevate_2fa") {
       const code = String(input.code || "").trim();
       if (!/^\d{6}$/.test(code)) return json({error:"Enter the 6-digit LagosLife verification code."},400);
-      let cookie = await cookieFor(uid);
+      let cookie = await cookieFor(uid,deviceId);
       if (!cookie) return json({error:"Connect your LagosLife account first."},401);
       const res = await provider("/api/auth/2fa",cookie,"POST",{action:"step",code});
       const data = await readJson(res);
@@ -166,12 +173,12 @@ Deno.serve(async req => {
     }
 
     if (action === "logout") {
-      const { error } = await supabase.from("money_sender_sessions").delete().eq("user_id",uid);
+      const { error } = await supabase.from("money_sender_device_sessions").delete().eq("user_id",uid).eq("device_id",deviceId);
       if (error) throw error;
       return json({loggedOut:true});
     }
 
-    const cookie = await cookieFor(uid);
+    const cookie = await cookieFor(uid,deviceId);
     if (!cookie && !["active_transfer","transfer_status","pause_transfer","resume_transfer","cancel_transfer","cancel_all_transfers"].includes(action))
       return json({error:"Connect your LagosLife account first."},401);
 
@@ -197,7 +204,7 @@ Deno.serve(async req => {
     }
 
     if (action === "email_verification_status") {
-      const { data, error } = await supabase.from("money_sender_email_verifications").select("verified_at").eq("user_id",uid).maybeSingle();
+      const { data, error } = await supabase.from("money_sender_device_email_verifications").select("verified_at").eq("user_id",uid).eq("device_id",deviceId).maybeSingle();
       if (error) throw error;
       return json({ verified: Boolean(data?.verified_at) });
     }
@@ -205,7 +212,7 @@ Deno.serve(async req => {
     if (action === "send_first_transfer_email_code") {
       const { data: authData, error: authError } = await supabase.auth.admin.getUserById(uid);
       if (authError || !authData?.user?.email || !authData.user.email_confirmed_at) return json({error:"Please confirm your Lagos Babies email address first."},400);
-      const { data: existing, error: existingError } = await supabase.from("money_sender_email_verifications").select("verified_at,last_sent_at").eq("user_id",uid).maybeSingle();
+      const { data: existing, error: existingError } = await supabase.from("money_sender_device_email_verifications").select("verified_at,last_sent_at").eq("user_id",uid).eq("device_id",deviceId).maybeSingle();
       if (existingError) throw existingError;
       if (existing?.verified_at) return json({verified:true});
       if (existing?.last_sent_at && Date.now()-new Date(existing.last_sent_at).getTime()<60000) return json({error:"Please wait 60 seconds before requesting another code."},429);
@@ -213,28 +220,28 @@ Deno.serve(async req => {
       if (!apiKey) return json({error:"Email verification is not configured yet. Please contact the site administrator."},503);
       const codeValue = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6,"0");
       const secret = Deno.env.get("MONEY_SENDER_ENCRYPTION_KEY") || "";
-      const hashBytes = await crypto.subtle.digest("SHA-256",new TextEncoder().encode(secret+uid+codeValue));
+      const hashBytes = await crypto.subtle.digest("SHA-256",new TextEncoder().encode(secret+uid+deviceId+codeValue));
       const codeHash = Array.from(new Uint8Array(hashBytes)).map(x=>x.toString(16).padStart(2,"0")).join("");
-      const { error: saveError } = await supabase.from("money_sender_email_verifications").upsert({user_id:uid,pending_code_hash:codeHash,pending_expires_at:new Date(Date.now()+600000).toISOString(),attempts:0,last_sent_at:new Date().toISOString()},{onConflict:"user_id"});
+      const { error: saveError } = await supabase.from("money_sender_device_email_verifications").upsert({user_id:uid,pending_code_hash:codeHash,pending_expires_at:new Date(Date.now()+600000).toISOString(),attempts:0,last_sent_at:new Date().toISOString()},{onConflict:"user_id,device_id"});
       if (saveError) throw saveError;
       const mail = await fetch("https://api.resend.com/emails",{method:"POST",headers:{Authorization:"Bearer "+apiKey,"Content-Type":"application/json"},body:JSON.stringify({from:"Lagos Babies <no-reply@lagos-babies.com.ng>",to:[authData.user.email],subject:"Your Money Sender verification code",html:"<p>Your one-time Money Sender verification code is:</p><h1>"+codeValue+"</h1><p>It expires in 10 minutes. Ignore this email if you did not request it.</p>"})});
-      if (!mail.ok) { await supabase.from("money_sender_email_verifications").update({pending_code_hash:null,pending_expires_at:null}).eq("user_id",uid); return json({error:"Could not send the verification email. Please try again later."},502); }
+      if (!mail.ok) { await supabase.from("money_sender_device_email_verifications").update({pending_code_hash:null,pending_expires_at:null}).eq("user_id",uid).eq("device_id",deviceId); return json({error:"Could not send the verification email. Please try again later."},502); }
       return json({sent:true});
     }
 
     if (action === "verify_first_transfer_email_code") {
       const supplied = String(input.code || "");
       if (!/^\d{6}$/.test(supplied)) return json({error:"Enter the 6-digit email code."},400);
-      const { data: row, error } = await supabase.from("money_sender_email_verifications").select("*").eq("user_id",uid).maybeSingle();
+      const { data: row, error } = await supabase.from("money_sender_device_email_verifications").select("*").eq("user_id",uid).eq("device_id",deviceId).maybeSingle();
       if (error) throw error;
       if (row?.verified_at) return json({verified:true});
       if (!row?.pending_code_hash || !row.pending_expires_at || new Date(row.pending_expires_at).getTime()<Date.now()) return json({error:"The code has expired. Request a new one."},400);
       if (Number(row.attempts)>=5) return json({error:"Too many incorrect attempts. Request a new code later."},429);
       const secret = Deno.env.get("MONEY_SENDER_ENCRYPTION_KEY") || "";
-      const hashBytes = await crypto.subtle.digest("SHA-256",new TextEncoder().encode(secret+uid+supplied));
+      const hashBytes = await crypto.subtle.digest("SHA-256",new TextEncoder().encode(secret+uid+deviceId+supplied));
       const suppliedHash = Array.from(new Uint8Array(hashBytes)).map(x=>x.toString(16).padStart(2,"0")).join("");
-      if (suppliedHash!==row.pending_code_hash) { await supabase.from("money_sender_email_verifications").update({attempts:Number(row.attempts)+1}).eq("user_id",uid); return json({error:"Incorrect code. Please try again."},400); }
-      const { error: updateError } = await supabase.from("money_sender_email_verifications").update({verified_at:new Date().toISOString(),pending_code_hash:null,pending_expires_at:null,attempts:0}).eq("user_id",uid);
+      if (suppliedHash!==row.pending_code_hash) { await supabase.from("money_sender_device_email_verifications").update({attempts:Number(row.attempts)+1}).eq("user_id",uid).eq("device_id",deviceId); return json({error:"Incorrect code. Please try again."},400); }
+      const { error: updateError } = await supabase.from("money_sender_device_email_verifications").update({verified_at:new Date().toISOString(),pending_code_hash:null,pending_expires_at:null,attempts:0}).eq("user_id",uid).eq("device_id",deviceId);
       if (updateError) throw updateError;
       return json({verified:true});
     }
@@ -245,10 +252,10 @@ Deno.serve(async req => {
       if (!usernames.length || usernames.length>100) return json({error:"Enter between 1 and 100 recipient usernames."},400);
       if (new Set(usernames.map((x:string)=>x.toLowerCase())).size!==usernames.length) return json({error:"Remove duplicate usernames before continuing."},400);
       if (!Number.isSafeInteger(amount) || amount<=0) return json({error:"Enter a valid positive whole-number amount per recipient."},400);
-      const { data: emailGate, error: emailGateError } = await supabase.from("money_sender_email_verifications").select("verified_at").eq("user_id",uid).maybeSingle();
+      const { data: emailGate, error: emailGateError } = await supabase.from("money_sender_device_email_verifications").select("verified_at").eq("user_id",uid).eq("device_id",deviceId).maybeSingle();
       if (emailGateError) throw emailGateError;
       if (!emailGate?.verified_at) return json({error:"Verify your Lagos Babies email before your first Money Sender transfer.",requiresEmailVerification:true},403);
-      const cookie = await cookieFor(uid);
+      const cookie = await cookieFor(uid,deviceId);
       if (!cookie) return json({error:"Connect your LagosLife account before creating a bulk transfer."},401);
       const resolved = [];
       for (const username of usernames) {
@@ -282,7 +289,7 @@ Deno.serve(async req => {
       const amount = Number(input.amount);
       if (!/^[a-f0-9]{20}$/i.test(recipientId) || !recipientUsername) return json({error:"Verify the recipient before sending."},400);
       if (!Number.isSafeInteger(amount) || amount <= 0) return json({error:"Enter a valid positive whole-number amount."},400);
-      const { data: emailGate, error: emailGateError } = await supabase.from("money_sender_email_verifications").select("verified_at").eq("user_id",uid).maybeSingle();
+      const { data: emailGate, error: emailGateError } = await supabase.from("money_sender_device_email_verifications").select("verified_at").eq("user_id",uid).eq("device_id",deviceId).maybeSingle();
       if (emailGateError) throw emailGateError;
       if (!emailGate?.verified_at) return json({error:"Verify your Lagos Babies email before your first Money Sender transfer.",requiresEmailVerification:true},403);
 
@@ -304,9 +311,9 @@ Deno.serve(async req => {
       }).select("id,user_id,recipient_username,recipient_player_id,total_amount,chunk_count,confirmed_amount,status,cancel_requested,created_at,updated_at").single();
       if (createJobError) throw createJobError;
       if (input.bulkRecipientId && input.bulkBatchId) {
-        const { error: bulkLinkError } = await supabase.from("money_sender_bulk_recipients").update({status:"running",transfer_job_id:job.id,updated_at:new Date().toISOString()}).eq("id",input.bulkRecipientId).eq("batch_id",input.bulkBatchId).eq("user_id",uid);
+        const { error: bulkLinkError } = await supabase.from("money_sender_bulk_recipients").update({status:"running",transfer_job_id:job.id,updated_at:new Date().toISOString()}).eq("id",input.bulkRecipientId).eq("batch_id",input.bulkBatchId).eq("user_id",uid).eq("device_id",deviceId);
         if (bulkLinkError) throw bulkLinkError;
-        await supabase.from("money_sender_bulk_batches").update({status:"running",updated_at:new Date().toISOString()}).eq("id",input.bulkBatchId).eq("user_id",uid);
+        await supabase.from("money_sender_bulk_batches").update({status:"running",updated_at:new Date().toISOString()}).eq("id",input.bulkBatchId).eq("user_id",uid).eq("device_id",deviceId);
       }
       const chunks = Array.from({length:chunkCount},(_,i)=>({
         job_id:job.id,user_id:uid,chunk_index:i+1,
@@ -346,7 +353,7 @@ Deno.serve(async req => {
       const jobId = String(input.transferId || "");
       const { data: job, error } = await supabase.from("money_sender_transfer_jobs")
         .select("id,user_id,recipient_username,recipient_player_id,total_amount,chunk_count,confirmed_amount,status,cancel_requested,created_at,updated_at")
-        .eq("id",jobId).eq("user_id",uid).maybeSingle();
+        .eq("id",jobId).eq("user_id",uid).eq("device_id",deviceId).maybeSingle();
       if (error) throw error;
       if (!job) return json({error:"Transfer record not found."},404);
       const { data: chunks, error: chunksError } = await supabase.from("money_sender_transfer_chunks")
@@ -382,17 +389,17 @@ Deno.serve(async req => {
         if (isUnknown) unresolvedJobs++;
         if (inFlight?.length) waitingForInFlight++;
         const { error: updateJobError } = await supabase.from("money_sender_transfer_jobs")
-          .update({cancel_requested:true,status:nextStatus,updated_at:now}).eq("id",job.id).eq("user_id",uid);
+          .update({cancel_requested:true,status:nextStatus,updated_at:now}).eq("id",job.id).eq("user_id",uid).eq("device_id",deviceId);
         if (updateJobError) throw updateJobError;
         if (job.bulk_recipient_id) {
           const recipientStatus = isUnknown ? "unknown" : inFlight?.length ? "running" : "cancelled";
           await supabase.from("money_sender_bulk_recipients")
-            .update({status:recipientStatus,updated_at:now}).eq("id",job.bulk_recipient_id).eq("user_id",uid);
+            .update({status:recipientStatus,updated_at:now}).eq("id",job.bulk_recipient_id).eq("user_id",uid).eq("device_id",deviceId);
         }
         if (job.bulk_batch_id) {
           const batchStatus = isUnknown ? "unknown" : inFlight?.length ? "running" : "partial";
           await supabase.from("money_sender_bulk_batches")
-            .update({status:batchStatus,updated_at:now}).eq("id",job.bulk_batch_id).eq("user_id",uid);
+            .update({status:batchStatus,updated_at:now}).eq("id",job.bulk_batch_id).eq("user_id",uid).eq("device_id",deviceId);
         }
       }
       const { data: queuedRecipients, error: queuedError } = await supabase.from("money_sender_bulk_recipients")
@@ -406,12 +413,12 @@ Deno.serve(async req => {
       const batchIds = [...new Set((queuedRecipients || []).map((row:any)=>row.batch_id))];
       for (const batchId of batchIds) {
         const { data: batch, error: batchReadError } = await supabase.from("money_sender_bulk_batches")
-          .select("status").eq("id",batchId).eq("user_id",uid).maybeSingle();
+          .select("status").eq("id",batchId).eq("user_id",uid).eq("device_id",deviceId).maybeSingle();
         if (batchReadError) throw batchReadError;
         if (batch && !["completed","unknown","cancelled"].includes(batch.status)) {
           const batchStatus = batch.status === "queued" ? "cancelled" : "partial";
           const { error: batchUpdateError } = await supabase.from("money_sender_bulk_batches")
-            .update({status:batchStatus,updated_at:now}).eq("id",batchId).eq("user_id",uid);
+            .update({status:batchStatus,updated_at:now}).eq("id",batchId).eq("user_id",uid).eq("device_id",deviceId);
           if (batchUpdateError) throw batchUpdateError;
         }
       }
@@ -425,19 +432,19 @@ Deno.serve(async req => {
 
     if (action === "pause_transfer") {
       const jobId = String(input.transferId || "");
-      const { data: job, error } = await supabase.from("money_sender_transfer_jobs").select("id,status").eq("id",jobId).eq("user_id",uid).maybeSingle();
+      const { data: job, error } = await supabase.from("money_sender_transfer_jobs").select("id,status").eq("id",jobId).eq("user_id",uid).eq("device_id",deviceId).maybeSingle();
       if (error) throw error;
       if (!job) return json({error:"Transfer record not found."},404);
       if (["completed","cancelled","failed","unknown"].includes(job.status)) return json({error:"This transfer cannot be paused in its current state.",status:job.status},409);
       if (job.status === "paused") return json({status:"paused",message:"Transfer is already paused."});
-      const { data: updated, error: updateError } = await supabase.from("money_sender_transfer_jobs").update({status:"paused",updated_at:new Date().toISOString()}).eq("id",jobId).eq("user_id",uid).select("status").single();
+      const { data: updated, error: updateError } = await supabase.from("money_sender_transfer_jobs").update({status:"paused",updated_at:new Date().toISOString()}).eq("id",jobId).eq("user_id",uid).eq("device_id",deviceId).select("status").single();
       if (updateError) throw updateError;
       return json({status:updated.status,message:"Transfer paused. Any request already being processed will finish; no later chunks will be sent until you resume."});
     }
 
     if (action === "resume_transfer") {
       const jobId = String(input.transferId || "");
-      const { data: job, error } = await supabase.from("money_sender_transfer_jobs").select("id,status,cancel_requested").eq("id",jobId).eq("user_id",uid).maybeSingle();
+      const { data: job, error } = await supabase.from("money_sender_transfer_jobs").select("id,status,cancel_requested").eq("id",jobId).eq("user_id",uid).eq("device_id",deviceId).maybeSingle();
       if (error) throw error;
       if (!job) return json({error:"Transfer record not found."},404);
       if (job.status !== "paused" || job.cancel_requested) return json({error:"Only a paused transfer that has not been cancelled can be resumed.",status:job.status},409);
@@ -449,7 +456,7 @@ Deno.serve(async req => {
     if (action === "cancel_transfer") {
       const jobId = String(input.transferId || "");
       const { data: job, error } = await supabase.from("money_sender_transfer_jobs")
-        .select("id,status,cancel_requested").eq("id",jobId).eq("user_id",uid).maybeSingle();
+        .select("id,status,cancel_requested").eq("id",jobId).eq("user_id",uid).eq("device_id",deviceId).maybeSingle();
       if (error) throw error;
       if (!job) return json({error:"Transfer record not found."},404);
       if (job.status === "completed" || job.status === "cancelled" || job.status === "failed")
@@ -463,7 +470,7 @@ Deno.serve(async req => {
       if (inFlightError) throw inFlightError;
       const nextStatus = job.status === "unknown" ? "unknown" : inFlight?.length ? "running" : "cancelled";
       const { error: updateJobError } = await supabase.from("money_sender_transfer_jobs")
-        .update({cancel_requested:true,status:nextStatus,updated_at:now}).eq("id",jobId).eq("user_id",uid);
+        .update({cancel_requested:true,status:nextStatus,updated_at:now}).eq("id",jobId).eq("user_id",uid).eq("device_id",deviceId);
       if (updateJobError) throw updateJobError;
       return json({cancelRequested:true,status:nextStatus,message:inFlight?.length ? "Cancellation requested. The current provider request will be allowed to finish; no later chunks will be sent." : "Remaining chunks cancelled. Already completed chunks remain sent."});
     }
@@ -478,14 +485,14 @@ Deno.serve(async req => {
       if (!lockAcquired) return json({error:"Another transfer from this LagosLife account is being processed. Please wait.",status:"busy"},409);
       try {
         const { data: job, error: jobError } = await supabase.from("money_sender_transfer_jobs")
-          .select("*").eq("id",jobId).eq("user_id",uid).maybeSingle();
+          .select("*").eq("id",jobId).eq("user_id",uid).eq("device_id",deviceId).maybeSingle();
         if (jobError) throw jobError;
         if (!job) return json({error:"Transfer record not found."},404);
         if (job.status === "completed" || job.status === "cancelled" || job.status === "failed" || job.status === "unknown" || job.status === "paused")
           return json({job,status:job.status,done:true});
         if (job.cancel_requested) {
           await supabase.from("money_sender_transfer_chunks").update({status:"cancelled",updated_at:new Date().toISOString()}).eq("job_id",jobId).eq("status","pending");
-          const { data: refreshed, error: refreshError } = await supabase.from("money_sender_transfer_jobs").update({status:"cancelled",updated_at:new Date().toISOString()}).eq("id",jobId).eq("user_id",uid).select("*").single();
+          const { data: refreshed, error: refreshError } = await supabase.from("money_sender_transfer_jobs").update({status:"cancelled",updated_at:new Date().toISOString()}).eq("id",jobId).eq("user_id",uid).eq("device_id",deviceId).select("*").single();
           if (refreshError) throw refreshError;
           return json({job:refreshed,done:true});
         }
@@ -573,12 +580,12 @@ Deno.serve(async req => {
           const nextStatus = cancelled ? "cancelled" : isLast ? "completed" : paused ? "paused" : "running";
           const { data: updatedJob, error: updateError } = await supabase.from("money_sender_transfer_jobs")
             .update({confirmed_amount:String(confirmed),status:nextStatus,updated_at:new Date().toISOString()})
-            .eq("id",jobId).eq("user_id",uid).select("*").single();
+            .eq("id",jobId).eq("user_id",uid).eq("device_id",deviceId).select("*").single();
           if (updateError) throw updateError;
           if (isLast && job.bulk_recipient_id && job.bulk_batch_id) {
-            await supabase.from("money_sender_bulk_recipients").update({status:"completed",confirmed_amount:String(confirmed),updated_at:new Date().toISOString()}).eq("id",job.bulk_recipient_id).eq("user_id",uid);
+            await supabase.from("money_sender_bulk_recipients").update({status:"completed",confirmed_amount:String(confirmed),updated_at:new Date().toISOString()}).eq("id",job.bulk_recipient_id).eq("user_id",uid).eq("device_id",deviceId);
             const { data: remaining } = await supabase.from("money_sender_bulk_recipients").select("id").eq("batch_id",job.bulk_batch_id).neq("status","completed");
-            if (!remaining?.length) await supabase.from("money_sender_bulk_batches").update({status:"completed",updated_at:new Date().toISOString()}).eq("id",job.bulk_batch_id).eq("user_id",uid);
+            if (!remaining?.length) await supabase.from("money_sender_bulk_batches").update({status:"completed",updated_at:new Date().toISOString()}).eq("id",job.bulk_batch_id).eq("user_id",uid).eq("device_id",deviceId);
           }
           const { data: updatedChunks, error: updatedChunksError } = await supabase.from("money_sender_transfer_chunks")
             .select("id,chunk_index,amount,status,attempted_at,completed_at").eq("job_id",jobId).order("chunk_index");
@@ -589,8 +596,8 @@ Deno.serve(async req => {
         await supabase.from("money_sender_transfer_chunks").update({status:finalStatus,provider_response:data,updated_at:new Date().toISOString()}).eq("id",next.id);
         await supabase.from("money_sender_transfer_jobs").update({status:finalStatus,updated_at:new Date().toISOString()}).eq("id",jobId);
         if (job.bulk_recipient_id && job.bulk_batch_id) {
-          await supabase.from("money_sender_bulk_recipients").update({status:finalStatus,confirmed_amount:String(job.confirmed_amount),updated_at:new Date().toISOString()}).eq("id",job.bulk_recipient_id).eq("user_id",uid);
-          await supabase.from("money_sender_bulk_batches").update({status:finalStatus==="unknown"?"unknown":"partial",updated_at:new Date().toISOString()}).eq("id",job.bulk_batch_id).eq("user_id",uid);
+          await supabase.from("money_sender_bulk_recipients").update({status:finalStatus,confirmed_amount:String(job.confirmed_amount),updated_at:new Date().toISOString()}).eq("id",job.bulk_recipient_id).eq("user_id",uid).eq("device_id",deviceId);
+          await supabase.from("money_sender_bulk_batches").update({status:finalStatus==="unknown"?"unknown":"partial",updated_at:new Date().toISOString()}).eq("id",job.bulk_batch_id).eq("user_id",uid).eq("device_id",deviceId);
         }
         return json({error:data.error || "LagosLife did not confirm this chunk.",status:finalStatus,done:true},res.status);
       } finally {
