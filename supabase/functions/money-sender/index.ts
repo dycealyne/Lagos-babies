@@ -258,7 +258,7 @@ Deno.serve(async req => {
         if (!match?.id) return json({error:"LagosLife player @"+username+" was not found. No transfers were started."},404);
         resolved.push({username:match.username,playerId:String(match.id)});
       }
-      const { data: batch, error: batchError } = await supabase.from("money_sender_bulk_batches").insert({user_id:uid,amount_each:String(amount),recipient_count:resolved.length,total_amount:String(amount*resolved.length),status:"queued",...(scheduleRunId?{schedule_run_id:scheduleRunId}:{})}).select("*").single();
+      const { data: batch, error: batchError } = await supabase.from("money_sender_bulk_batches").insert({user_id:uid,amount_each:String(amount),recipient_count:resolved.length,total_amount:String(amount*resolved.length),status:"queued"}).select("*").single();
       if (batchError) throw batchError;
       const rows = resolved.map((p:any)=>({batch_id:batch.id,user_id:uid,recipient_username:p.username,recipient_player_id:p.playerId,amount:String(amount),status:"queued"}));
       const { data: recipients, error: recipientsError } = await supabase.from("money_sender_bulk_recipients").insert(rows).select("*");
@@ -1153,9 +1153,8 @@ Deno.serve(async req => {
         if(!run.bulk_batch_id) continue;
         const {data:batch,error:batchError}=await supabase.from("money_sender_bulk_batches").select("status").eq("id",run.bulk_batch_id).eq("user_id",uid).maybeSingle();
         if(batchError) throw batchError;
-        if(batch?.status==="completed") await checkDbWrite(supabase.from("money_sender_schedule_runs").update({status:"completed",confirmed_total:run.planned_total,completed_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",run.id).eq("user_id",uid));
-        else if(batch?.status==="unknown") await checkDbWrite(supabase.from("money_sender_schedule_runs").update({status:"unknown",last_error:"A payment outcome needs manual review.",updated_at:new Date().toISOString()}).eq("id",run.id).eq("user_id",uid));
-        else if(batch?.status==="partial") await checkDbWrite(supabase.from("money_sender_schedule_runs").update({status:"partial",last_error:"The batch stopped before all scheduled recipients were confirmed.",updated_at:new Date().toISOString()}).eq("id",run.id).eq("user_id",uid));
+        if(batch?.status==="completed") { run.status="completed"; await checkDbWrite(supabase.from("money_sender_schedule_runs").update({status:"completed",confirmed_total:run.planned_total,completed_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",run.id).eq("user_id",uid)); }
+        else if(batch?.status==="unknown") { run.status="unknown"; await checkDbWrite(supabase.from("money_sender_schedule_runs").update({status:"unknown",last_error:"A payment outcome needs manual review.",updated_at:new Date().toISOString()}).eq("id",run.id).eq("user_id",uid)); }
       }
       return json({schedules,recipients,runs,runRecipients,automaticExecutionEnabled:false,manualConfirmationRequired:true});
     }
