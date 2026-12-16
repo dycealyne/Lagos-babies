@@ -133,7 +133,7 @@ Deno.serve(async req => {
       });
       const data = await readJson(res);
       const cookie = mergeCookies("", cleanCookieParts(res.headers));
-      if (!res.ok) return json({error:data.error || "LagosLife login failed."},res.status);
+      if (!res.ok || data.error || data.success === false) return json({error:data.error || "LagosLife login failed."},res.ok ? 400 : res.status);
       const needs2fa = data.code === "two_factor" || data.code === "challenge" || Boolean(data.challenge);
       if (needs2fa) {
         const challenge = String(data.challenge || data.data?.challenge || "");
@@ -164,7 +164,7 @@ Deno.serve(async req => {
       const me = await readJson(verify);
       if (!verify.ok || !me.user) return json({error:"LagosLife session verification failed after 2FA."},502);
       await saveSession(uid,deviceId,cookie);
-      return json({authenticated:true,user:me.user});
+      return json({authenticated:true});
     }
 
     if (action === "elevate_2fa") {
@@ -1035,7 +1035,7 @@ Deno.serve(async req => {
         }
         const status = res.status === 200 && !data.error && data.success !== false ? "succeeded" : (res.status >= 500 ? "unknown" : "failed");
         await checkDbWrite(supabase.from("money_sender_transfers").update({status,provider_response:data,updated_at:new Date().toISOString()}).eq("id",tx.id));
-        if (res.status === 200) return json({sent:true,transferId:tx.id,amount,recipientUsername});
+        if (status === "succeeded") return json({sent:true,transferId:tx.id,amount,recipientUsername});
         return json({sent:false,transferId:tx.id,error:data.error || "LagosLife did not confirm this transfer.",status},res.status);
       } finally {
         const { error: releaseError } = await supabase.rpc("release_money_sender_send_lock", { p_user_id: uid, p_token: lockToken });
