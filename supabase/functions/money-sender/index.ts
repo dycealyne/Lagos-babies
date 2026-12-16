@@ -692,10 +692,12 @@ Deno.serve(async req => {
           }
           await checkDbWrite(supabase.from("money_sender_transfer_jobs")
             .update({status:"unknown",confirmed_amount:String(confirmedFromDurableChunks),updated_at:new Date().toISOString()}).eq("id",jobId));
-          if (job.bulk_recipient_id) {
+          if (job.bulk_recipient_id && job.bulk_batch_id) {
             await checkDbWrite(supabase.from("money_sender_bulk_recipients")
               .update({status:"unknown",confirmed_amount:String(confirmedFromDurableChunks),updated_at:new Date().toISOString()})
               .eq("id",job.bulk_recipient_id).eq("user_id",uid));
+            await checkDbWrite(supabase.from("money_sender_bulk_batches")
+              .update({status:"unknown",updated_at:new Date().toISOString()}).eq("id",job.bulk_batch_id).eq("user_id",uid));
           }
           return json({error:"A chunk has an uncertain result. Do not retry it or start another transfer until its LagosLife wallet/ledger result is checked.",status:"unknown",done:true},409);
         }
@@ -789,6 +791,13 @@ Deno.serve(async req => {
         } catch {
           await checkDbWrite(supabase.from("money_sender_transfer_chunks").update({status:"unknown",provider_response:{message:"Network outcome uncertain; do not retry this chunk."},updated_at:new Date().toISOString()}).eq("id",next.id));
           await checkDbWrite(supabase.from("money_sender_transfer_jobs").update({status:"unknown",confirmed_amount:String(confirmedFromDurableChunks),updated_at:new Date().toISOString()}).eq("id",jobId));
+          if (job.bulk_recipient_id && job.bulk_batch_id) {
+            await checkDbWrite(supabase.from("money_sender_bulk_recipients")
+              .update({status:"unknown",confirmed_amount:String(confirmedFromDurableChunks),updated_at:new Date().toISOString()})
+              .eq("id",job.bulk_recipient_id).eq("user_id",uid));
+            await checkDbWrite(supabase.from("money_sender_bulk_batches")
+              .update({status:"unknown",updated_at:new Date().toISOString()}).eq("id",job.bulk_batch_id).eq("user_id",uid));
+          }
           return json({error:"Connection interrupted while LagosLife processed this chunk. Its result is uncertain; do not resend it.",status:"unknown",done:true},503);
         }
         const data = await readJson(res);
