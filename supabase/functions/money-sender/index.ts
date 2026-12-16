@@ -258,12 +258,25 @@ Deno.serve(async req => {
         if (!match?.id) return json({error:"LagosLife player @"+username+" was not found. No transfers were started."},404);
         resolved.push({username:match.username,playerId:String(match.id)});
       }
+      if(scheduledRun && scheduledRecipients.some((row:any,i:number)=>String(row.recipient_player_id).toLowerCase()!==String(resolved[i]?.playerId||"").toLowerCase()))
+        return json({error:"A saved recipient now resolves to a different LagosLife player. Refresh the schedule before confirming."},409);
+      if(scheduledRun) {
+        const {data:claimed,error:claimError}=await supabase.from("money_sender_schedule_runs")
+          .update({status:"running",started_at:new Date().toISOString(),last_error:"Preparing the confirmed payment batch.",updated_at:new Date().toISOString()})
+          .eq("id",scheduledRun.id).eq("user_id",uid).eq("status","queued").is("bulk_batch_id",null).select("id").maybeSingle();
+        if(claimError) throw claimError;
+        if(!claimed) return json({error:"Another request has already claimed this scheduled run. Refresh before continuing."},409);
+      }
       const { data: batch, error: batchError } = await supabase.from("money_sender_bulk_batches").insert({user_id:uid,amount_each:String(amount),recipient_count:resolved.length,total_amount:String(amount*resolved.length),status:"queued"}).select("*").single();
-      if (batchError) throw batchError;
+      if (batchError) {
+        if(scheduledRun) await checkDbWrite(supabase.from("money_sender_schedule_runs").update({status:"queued",started_at:null,last_error:null,updated_at:new Date().toISOString()}).eq("id",scheduledRun.id).eq("user_id",uid).eq("status","running").is("bulk_batch_id",null));
+        throw batchError;
+      }
       const rows = resolved.map((p:any)=>({batch_id:batch.id,user_id:uid,recipient_username:p.username,recipient_player_id:p.playerId,amount:String(amount),status:"queued"}));
       const { data: recipients, error: recipientsError } = await supabase.from("money_sender_bulk_recipients").insert(rows).select("*");
       if (recipientsError) {
         await checkDbWrite(supabase.from("money_sender_bulk_batches").delete().eq("id",batch.id).eq("user_id",uid));
+        if(scheduledRun) await checkDbWrite(supabase.from("money_sender_schedule_runs").update({status:"queued",started_at:null,last_error:null,updated_at:new Date().toISOString()}).eq("id",scheduledRun.id).eq("user_id",uid).eq("status","running").is("bulk_batch_id",null));
         throw recipientsError;
       }
       if (scheduledRun) {
@@ -272,7 +285,11 @@ Deno.serve(async req => {
           if (!bulkRecipient) throw new Error("Could not link every scheduled recipient to its payment receipt.");
           await checkDbWrite(supabase.from("money_sender_schedule_run_recipients").update({status:"queued",bulk_recipient_id:bulkRecipient.id,updated_at:new Date().toISOString()}).eq("id",scheduled.id).eq("user_id",uid));
         }
-        await checkDbWrite(supabase.from("money_sender_schedule_runs").update({status:"running",bulk_batch_id:batch.id,started_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",scheduledRun.id).eq("user_id",uid).eq("status","queued"));
+        const {data:linked,error:linkError}=await supabase.from("money_sender_schedule_runs")
+          .update({bulk_batch_id:batch.id,last_error:null,updated_at:new Date().toISOString()})
+          .eq("id",scheduledRun.id).eq("user_id",uid).eq("status","running").is("bulk_batch_id",null).select("id").maybeSingle();
+        if(linkError) throw linkError;
+        if(!linked) throw new Error("The scheduled run could not be linked to its payment receipt. No payment was started.");
       }
       return json({batch,recipients:recipients || [],scheduleRunId:scheduledRun?.id || null});
     }
