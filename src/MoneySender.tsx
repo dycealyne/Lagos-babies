@@ -470,7 +470,7 @@ export default function MoneySender() {
           {renderNotice('balance')}
           <nav className="ms-tabs" aria-label="Money Sender options">
             <button type="button" className={activeTab==='single'?'active':''} aria-pressed={activeTab==='single'} onClick={()=>setActiveTab('single')}>Single transfer</button>
-            <button type="button" className={activeTab==='bulk'?'active':''} aria-pressed={activeTab==='bulk'} onClick={()=>setActiveTab('bulk')}>Bulk distribution</button>
+            <button type="button" className={activeTab==='bulk'?'active':''} aria-pressed={activeTab==='bulk'} onClick={()=>{setActiveTab('bulk');void loadBulkReceipts();}}>Bulk distribution</button>
             <button type="button" className={activeTab==='auto'?'active':''} aria-pressed={activeTab==='auto'} onClick={()=>setActiveTab('auto')}>Auto-Sprayer</button>
           </nav>
           {activeTab==='single' && <div className="ms-card">
