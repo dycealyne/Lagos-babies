@@ -50,7 +50,7 @@ set search_path = public
 as $$
 begin
   insert into public.money_sender_account_locks(user_id, lock_token, updated_at)
-  values (p_user_id, p_token, now())
+  values (p_user_id, null, now())
   on conflict (user_id) do nothing;
 
   update public.money_sender_account_locks
