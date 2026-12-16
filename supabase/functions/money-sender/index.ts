@@ -73,7 +73,9 @@ async function provider(path: string, cookie: string, method = "GET", body?: unk
     "user-agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36",
     ...extra,
   };
-  return fetch(BASE + path, { method, headers, ...(body === undefined ? {} : { body:JSON.stringify(body) }), redirect:"manual" });
+  // Bound provider requests so the account-wide send-lock lease cannot expire
+  // while an unbounded request is still in flight.
+  return fetch(BASE + path, { method, headers, ...(body === undefined ? {} : { body:JSON.stringify(body) }), redirect:"manual", signal:AbortSignal.timeout(90_000) });
 }
 async function readJson(res: Response) {
   return await res.json().catch(() => ({}));
