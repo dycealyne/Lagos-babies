@@ -622,6 +622,27 @@ Deno.serve(async req => {
           }
           return json({error:"A chunk has an uncertain result. Do not retry it or start another transfer until its LagosLife wallet/ledger result is checked.",status:"unknown",done:true},409);
         }
+        const stoppedChunk = (chunks || []).find((c:any)=>c.status==="failed" || c.status==="cancelled");
+        if (stoppedChunk) {
+          const stopStatus = (chunks || []).some((c:any)=>c.status==="failed") ? "failed" : "cancelled";
+          const confirmed = (chunks || []).filter((c:any)=>c.status==="succeeded")
+            .reduce((sum:number,c:any)=>sum+Number(c.amount || 0),0);
+          await checkDbWrite(supabase.from("money_sender_transfer_chunks")
+            .update({status:"cancelled",updated_at:new Date().toISOString()}).eq("job_id",jobId).eq("status","pending"));
+          const { data: stoppedJob, error: stoppedJobError } = await supabase.from("money_sender_transfer_jobs")
+            .update({status:stopStatus,confirmed_amount:String(confirmed),updated_at:new Date().toISOString()})
+            .eq("id",jobId).eq("user_id",uid).select("*").single();
+          if (stoppedJobError) throw stoppedJobError;
+          if (stoppedJob.bulk_recipient_id && stoppedJob.bulk_batch_id) {
+            await checkDbWrite(supabase.from("money_sender_bulk_recipients")
+              .update({status:stopStatus,confirmed_amount:String(confirmed),updated_at:new Date().toISOString()})
+              .eq("id",stoppedJob.bulk_recipient_id).eq("user_id",uid));
+            await checkDbWrite(supabase.from("money_sender_bulk_batches")
+              .update({status:"partial",updated_at:new Date().toISOString()})
+              .eq("id",stoppedJob.bulk_batch_id).eq("user_id",uid));
+          }
+          return json({job:stoppedJob,status:stopStatus,done:true});
+        }
         const next = (chunks || []).find((c:any)=>c.status==="pending");
         if (!next) {
           // Reconcile only from durable chunk rows. Never infer completion merely
