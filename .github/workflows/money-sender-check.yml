@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - supabase-migration
+      - money-sender-responsive-redesign
     paths:
       - "src/**"
       - "supabase/functions/money-sender/**"

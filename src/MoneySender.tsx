@@ -3,8 +3,17 @@ import { supabase } from './supabase-client';
 import { ArrowUpRight, CheckCircle2, CircleAlert, LockKeyhole, RefreshCw, WalletCards } from 'lucide-react';
 
 type Result = Record<string, any>;
+const MONEY_SENDER_DEVICE_KEY = 'lagos-babies-money-sender-device-v1';
+function moneySenderDeviceId(): string {
+  let id = localStorage.getItem(MONEY_SENDER_DEVICE_KEY);
+  if (!id) {
+    id = crypto.randomUUID();
+    localStorage.setItem(MONEY_SENDER_DEVICE_KEY, id);
+  }
+  return id;
+}
 async function callMoneySender(body: Result): Promise<Result> {
-  const { data, error } = await supabase.functions.invoke('money-sender', { body });
+  const { data, error } = await supabase.functions.invoke('money-sender', { body: { ...body, deviceId: moneySenderDeviceId() } });
   if (error) {
     let payload: Result = {};
     try {
@@ -29,6 +38,7 @@ function parseAmount(value: string): number {
 
 export default function MoneySender() {
   const [connected, setConnected] = useState(false);
+  const [restoringSession, setRestoringSession] = useState(true);
   const [loginUsername, setLoginUsername] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [code, setCode] = useState('');
@@ -40,8 +50,8 @@ export default function MoneySender() {
   const [amount, setAmount] = useState('');
   const [pin, setPin] = useState('');
   const [busy, setBusy] = useState('');
-  const [notice, setNotice] = useState('');
-  const [noticeError, setNoticeError] = useState(false);
+  const [notices, setNotices] = useState<Record<string, { message: string; error: boolean }>>({});
+
   const [stepTwoFactor, setStepTwoFactor] = useState(false);
   const [stepCode, setStepCode] = useState('');
   const [pendingTransfer, setPendingTransfer] = useState<Result | null>(null);
@@ -49,6 +59,7 @@ export default function MoneySender() {
   const [transferJob, setTransferJob] = useState<Result | null>(null);
   const [legacyPending, setLegacyPending] = useState<Result | null>(null);
   const [legacyCode, setLegacyCode] = useState('');
+  const [legacyPin, setLegacyPin] = useState('');
   const [transferChunks, setTransferChunks] = useState<Result[]>([]);
   const [transferRunning, setTransferRunning] = useState(false);
   const [emailVerified, setEmailVerified] = useState(false);
@@ -59,7 +70,13 @@ export default function MoneySender() {
   const [bulkReceipts, setBulkReceipts] = useState<Result[]>([]);
   const [bulkReceiptRecipients, setBulkReceiptRecipients] = useState<Result[]>([]);
   const [bulkBatchOpen, setBulkBatchOpen] = useState(false);
+  const [pendingBulkRun, setPendingBulkRun] = useState<{batchId:string;recipients:Result[];amount:number;pin:string;currentTransferId:string;nextIndex:number} | null>(null);
+  const [activeTab, setActiveTab] = useState<'single' | 'bulk' | 'auto'>('single');
   const stopRunRef = useRef(false);
+
+  function showNotice(key: string, message: string) { setNotices(previous => ({ ...previous, [key]: { message, error: false } })); }
+  function setNoticeError(key: string, error: boolean) { setNotices(previous => ({ ...previous, [key]: { message: previous[key]?.message || '', error } })); }
+  function renderNotice(key: string) { const item = notices[key]; return item?.message ? <div role="status" aria-live="polite" className={'ms-notice '+(item.error?'error':'')}><span>{item.error?<CircleAlert size={17}/>:<CheckCircle2 size={17}/>}</span>{key==='progress' && cooldownSeconds>0 && item.message.startsWith('Please wait ') ? `Please wait ${cooldownSeconds}s before sending again from this LagosLife account.` : item.message}</div> : null; }
 
   useEffect(() => {
     if (cooldownSeconds <= 0) return;
@@ -67,24 +84,17 @@ export default function MoneySender() {
     return () => window.clearTimeout(timer);
   }, [cooldownSeconds]);
 
-  useEffect(() => {
-    if (cooldownSeconds === 0 && notice.startsWith('Please wait ')) {
-      setNotice('');
-      setNoticeError(false);
-    }
-  }, [cooldownSeconds, notice]);
-
   async function refreshBalance() {
     setBusy('balance');
     try {
       const result = await callMoneySender({ action: 'balance' });
       setBalance(result);
       setConnected(true);
-      setNotice('Your LagosLife balance has been refreshed.');
-      setNoticeError(false);
+      showNotice('balance', 'Your LagosLife balance has been refreshed.');
+      setNoticeError('balance', false);
     } catch (e: any) {
-      setNotice(e.message || 'Could not load your LagosLife balance.');
-      setNoticeError(true);
+      showNotice('balance', e.message || 'Could not load your LagosLife balance.');
+      setNoticeError('balance', true);
       if (/connect your lagoslife account/i.test(e.message || '')) setConnected(false);
     } finally { setBusy(''); }
   }
@@ -94,8 +104,21 @@ export default function MoneySender() {
     setTransferChunks(snapshot.chunks || []);
     return snapshot;
   }
+  async function restoreTransferState() {
+    try {
+      const active = await callMoneySender({action:'active_transfer'});
+      setTransferJob(active.job || null);
+      setTransferChunks(active.chunks || []);
+    } catch { /* transfer state can be restored after refresh */ }
+    try {
+      const legacy = await callMoneySender({action:'legacy_pending_transfer'});
+      setLegacyPending(legacy.transfer || null);
+    } catch { /* legacy recovery can be loaded separately */ }
+    await loadBulkReceipts();
+  }
 
-  async function runTransfer(id: string, pinValue: string) {
+  async function runTransfer(id: string, pinValue: string): Promise<'completed'|'needs_2fa'|'stopped'> {
+    let outcome: 'completed'|'needs_2fa'|'stopped' = 'stopped';
     stopRunRef.current = false;
     setTransferRunning(true);
     try {
@@ -105,30 +128,35 @@ export default function MoneySender() {
           const snapshot = await loadTransfer(id);
           if (result.done || ['completed','cancelled','failed','unknown','paused'].includes(snapshot.job?.status)) {
             if (snapshot.job?.status === 'completed') {
-              setNotice('All chunks were confirmed by LagosLife. Transfer completed.');
-              setNoticeError(false);
+              outcome = 'completed';
+              showNotice('progress', 'All chunks were confirmed by LagosLife. Transfer completed.');
+              setNoticeError('progress', false);
               setPin('');
               await refreshBalance();
             } else if (snapshot.job?.status === 'cancelled') {
-              setNotice('Remaining chunks cancelled. Confirmed chunks remain sent.');
-              setNoticeError(false);
+              showNotice('progress', 'Remaining chunks cancelled. Confirmed chunks remain sent.');
+              setNoticeError('progress', false);
             } else if (snapshot.job?.status === 'paused') {
-              setNotice('Transfer paused. Confirmed chunks remain sent; resume when ready.');
-              setNoticeError(false);
+              showNotice('progress', 'Transfer paused. Confirmed chunks remain sent; resume when ready.');
+              setNoticeError('progress', false);
+            } else if (snapshot.job?.status === 'failed') {
+              showNotice('progress', 'LagosLife did not confirm this payment chunk. Check your wallet and transaction history before attempting another transfer.');
+              setNoticeError('progress', true);
             } else {
-              setNotice('Transfer paused for a safety check. Do not resend an uncertain chunk.');
-              setNoticeError(true);
+              showNotice('progress', 'Transfer paused for a safety check. Do not resend an uncertain chunk.');
+              setNoticeError('progress', true);
             }
             break;
           }
-          setNotice('Chunk confirmed. Preparing the next chunk safely...');
-          setNoticeError(false);
+          showNotice('progress', 'Chunk confirmed. Preparing the next chunk safely...');
+          setNoticeError('progress', false);
         } catch (e: any) {
           if (e.requiresStepTwoFactor) {
+            outcome = 'needs_2fa';
             setPendingTransfer({ transferId:id, pin:pinValue });
             setStepTwoFactor(true);
-            setNotice('LagosLife needs an extra verification code before the next chunk can continue.');
-            setNoticeError(true);
+            showNotice('progress', 'LagosLife needs an extra verification code before the next chunk can continue.');
+            setNoticeError('progress', true);
             break;
           }
           if (e.retryIn || e.status === 'busy') {
@@ -141,8 +169,8 @@ export default function MoneySender() {
             continue;
           }
           try { await loadTransfer(id); } catch { /* preserve last known progress */ }
-          setNotice(e.message || 'Transfer paused. Check its status before continuing.');
-          setNoticeError(true);
+          showNotice('progress', e.message || 'Transfer paused. Check its status before continuing.');
+          setNoticeError('progress', true);
           break;
         }
       }
@@ -150,6 +178,7 @@ export default function MoneySender() {
       setTransferRunning(false);
       setCooldownSeconds(0);
     }
+    return outcome;
   }
 
   async function cancelAllPendingTransfers() {
@@ -164,11 +193,11 @@ export default function MoneySender() {
         setTransferJob(active.job || null);
         setTransferChunks(active.chunks || []);
       }
-      setNotice(result.message || 'Pending transactions cancellation processed.');
-      setNoticeError(false);
+      showNotice('progress', result.message || 'Pending transactions cancellation processed.');
+      setNoticeError('progress', false);
     } catch (e:any) {
-      setNotice(e.message || 'Could not cancel all pending transactions.');
-      setNoticeError(true);
+      showNotice('progress', e.message || 'Could not cancel all pending transactions.');
+      setNoticeError('progress', true);
     } finally {
       setBusy('');
     }
@@ -181,11 +210,11 @@ export default function MoneySender() {
     try {
       const result = await callMoneySender({ action:'cancel_transfer', transferId:transferJob.id });
       await loadTransfer(transferJob.id);
-      setNotice(result.message || 'Cancellation requested.');
-      setNoticeError(false);
+      showNotice('progress', result.message || 'Cancellation requested.');
+      setNoticeError('progress', false);
     } catch (e: any) {
-      setNotice(e.message || 'Could not cancel the remaining chunks.');
-      setNoticeError(true);
+      showNotice('progress', e.message || 'Could not cancel the remaining chunks.');
+      setNoticeError('progress', true);
     } finally { setBusy(''); }
   }
 
@@ -196,11 +225,11 @@ export default function MoneySender() {
     try {
       const result = await callMoneySender({action:'pause_transfer',transferId:transferJob.id});
       await loadTransfer(transferJob.id);
-      setNotice(result.message || 'Transfer paused.');
-      setNoticeError(false);
+      showNotice('progress', result.message || 'Transfer paused.');
+      setNoticeError('progress', false);
     } catch (e:any) {
-      setNotice(e.message || 'Could not pause this transfer.');
-      setNoticeError(true);
+      showNotice('progress', e.message || 'Could not pause this transfer.');
+      setNoticeError('progress', true);
     } finally { setBusy(''); }
   }
 
@@ -210,13 +239,14 @@ export default function MoneySender() {
     try {
       const result = await callMoneySender({action:'resume_transfer',transferId:transferJob.id});
       await loadTransfer(transferJob.id);
-      setNotice(result.message || 'Transfer resumed.');
-      setNoticeError(false);
+      showNotice('progress', result.message || 'Transfer resumed.');
+      setNoticeError('progress', false);
       setBusy('');
       await runTransfer(transferJob.id,pin);
+      await loadBulkReceipts();
     } catch (e:any) {
-      setNotice(e.message || 'Could not resume this transfer.');
-      setNoticeError(true);
+      showNotice('progress', e.message || 'Could not resume this transfer.');
+      setNoticeError('progress', true);
     } finally { setBusy(''); }
   }
 
@@ -226,15 +256,15 @@ export default function MoneySender() {
     setBusy('legacy-recovery');
     try {
       await callMoneySender({action:'elevate_2fa',code:legacyCode});
-      const result = await callMoneySender({action:'send',recipientId:legacyPending.recipient_player_id,recipientUsername:legacyPending.recipient_username,amount:Number(legacyPending.amount)});
-      setLegacyPending(null); setLegacyCode('');
-      setNotice(result.sent ? 'LagosLife confirmed the original pending transfer.' : 'LagosLife did not confirm the original transfer. Check its status before doing anything else.');
-      setNoticeError(!result.sent);
+      const result = await callMoneySender({action:'send',recipientId:legacyPending.recipient_player_id,recipientUsername:legacyPending.recipient_username,amount:Number(legacyPending.amount),pin:legacyPin});
+      setLegacyPending(null); setLegacyCode(''); setLegacyPin('');
+      showNotice('progress', result.sent ? 'LagosLife confirmed the original pending transfer.' : 'LagosLife did not confirm the original transfer. Check its status before doing anything else.');
+      setNoticeError('progress', !result.sent);
       const fresh = await callMoneySender({action:'legacy_pending_transfer'});
       setLegacyPending(fresh.transfer || null);
       if (result.sent) await refreshBalance();
     } catch (err:any) {
-      setNotice(err.message || 'Could not verify and resume the original transfer.'); setNoticeError(true);
+      showNotice('progress', err.message || 'Could not verify and resume the original transfer.'); setNoticeError('progress', true);
       try { const fresh = await callMoneySender({action:'legacy_pending_transfer'}); setLegacyPending(fresh.transfer || null); } catch { /* preserve current record */ }
     } finally { setBusy(''); }
   }
@@ -245,7 +275,7 @@ export default function MoneySender() {
     callMoneySender({ action: 'me' }).then(async () => {
       if (!active) return;
       setConnected(true);
-      try { const verification = await callMoneySender({ action:'email_verification_status' }); if (active) setEmailVerified(Boolean(verification.verified)); } catch { /* verification status can be loaded after migration */ }
+      try { const verification = await callMoneySender({ action:'email_verification_status' }); if (active) { setEmailVerified(Boolean(verification.verified)); setEmailCodeSent(Boolean(verification.codePending)); } } catch { /* verification status can be loaded after migration */ }
       try { const b = await callMoneySender({ action: 'balance' }); if (active) setBalance(b); }
       catch { /* show connect prompt if the session expired */ }
       try { const legacy = await callMoneySender({ action:'legacy_pending_transfer' }); if (active) setLegacyPending(legacy.transfer || null); } catch { /* legacy status can be loaded separately */ }
@@ -256,27 +286,34 @@ export default function MoneySender() {
           setTransferChunks(activeJob.chunks || []);
         }
       } catch { /* existing account connection remains usable */ }
-    }).catch(() => { if (active) setConnected(false); });
+    }).catch(() => { if (active) setConnected(false); }).finally(() => {
+      if (active) setRestoringSession(false);
+    });
     return () => { active = false; stopRunRef.current = true; };
   }, []);
 
   async function login(e: React.FormEvent) {
-    e.preventDefault(); setBusy('login'); setNotice('');
+    e.preventDefault(); setBusy('login');
     try {
       const result = await callMoneySender({ action: 'login', username: loginUsername, password: loginPassword });
       setLoginPassword('');
       if (result.twoFactorRequired) {
         setTwoFactor(true);
         setChallengeInfo(result.to ? 'Code sent to ' + result.to : 'Enter your LagosLife verification code.');
-        setNotice('LagosLife requires an additional verification step.');
+        showNotice('account', 'LagosLife requires an additional verification step.');
       } else {
         setConnected(true);
-        try { const verification = await callMoneySender({ action:'email_verification_status' }); setEmailVerified(Boolean(verification.verified)); } catch { /* loaded on next refresh */ }
+        try {
+          const verification = await callMoneySender({action:'email_verification_status'});
+          setEmailVerified(Boolean(verification.verified));
+          setEmailCodeSent(Boolean(verification.codePending));
+        } catch { /* loaded on next refresh */ }
         await refreshBalance();
-        setNotice('LagosLife account connected successfully.');
+        await restoreTransferState();
+        showNotice('account', 'LagosLife account connected successfully.');
       }
-      setNoticeError(false);
-    } catch (e: any) { setNotice(e.message || 'LagosLife login failed.'); setNoticeError(true); }
+      setNoticeError('account', false);
+    } catch (e: any) { showNotice('account', e.message || 'LagosLife login failed.'); setNoticeError('account', true); }
     finally { setBusy(''); }
   }
 
@@ -286,9 +323,15 @@ export default function MoneySender() {
       const result = await callMoneySender({ action: 'complete_login_2fa', code });
       if (!result.authenticated) throw new Error('LagosLife verification was not completed.');
       setTwoFactor(false); setCode(''); setConnected(true);
+      try {
+        const verification = await callMoneySender({action:'email_verification_status'});
+        setEmailVerified(Boolean(verification.verified));
+        setEmailCodeSent(Boolean(verification.codePending));
+      } catch { /* verification status can be restored after refresh */ }
       await refreshBalance();
-      setNotice('LagosLife account connected successfully.'); setNoticeError(false);
-    } catch (e: any) { setNotice(e.message || 'Verification failed.'); setNoticeError(true); }
+      await restoreTransferState();
+      showNotice('account', 'LagosLife account connected successfully.'); setNoticeError('account', false);
+    } catch (e: any) { showNotice('account', e.message || 'Verification failed.'); setNoticeError('account', true); }
     finally { setBusy(''); }
   }
 
@@ -296,10 +339,17 @@ export default function MoneySender() {
     setBusy('email-send');
     try {
       const result = await callMoneySender({ action:'send_first_transfer_email_code' });
-      setEmailCodeSent(Boolean(result.sent));
-      setNotice(result.message || 'A verification code has been sent to your confirmed account email.');
-      setNoticeError(false);
-    } catch (e:any) { setNotice(e.message || 'Could not send the email code.'); setNoticeError(true); }
+      if (result.verified) {
+        setEmailVerified(true);
+        setEmailCodeSent(false);
+        setEmailCode('');
+        showNotice('email', 'This browser device is already email-verified. You can now make Money Sender transfers.');
+      } else {
+        setEmailCodeSent(Boolean(result.sent));
+        showNotice('email', result.message || 'A verification code has been sent to your confirmed account email.');
+      }
+      setNoticeError('email', false);
+    } catch (e:any) { showNotice('email', e.message || 'Could not send the email code.'); setNoticeError('email', true); }
     finally { setBusy(''); }
   }
 
@@ -310,8 +360,8 @@ export default function MoneySender() {
       const result = await callMoneySender({ action:'verify_first_transfer_email_code', code:emailCode });
       if (!result.verified) throw new Error('Email verification was not completed.');
       setEmailVerified(true); setEmailCode('');
-      setNotice('Email verified. You can now make Money Sender transfers.'); setNoticeError(false);
-    } catch (e:any) { setNotice(e.message || 'Email verification failed.'); setNoticeError(true); }
+      showNotice('email', 'Email verified. You can now make Money Sender transfers.'); setNoticeError('email', false);
+    } catch (e:any) { showNotice('email', e.message || 'Email verification failed.'); setNoticeError('email', true); }
     finally { setBusy(''); }
   }
   async function loadBulkReceipts() {
@@ -321,46 +371,108 @@ export default function MoneySender() {
   async function shareReceipt(batch: Result, recipientRows: Result[]) {
     const lines = ['Lagos Babies · LagosLife bulk transfer receipt','Batch: '+batch.id,'Date: '+new Date(batch.created_at).toLocaleString(),'Recipients: '+batch.recipient_count,'Amount per recipient: '+money(batch.amount_each),'Total planned: '+money(batch.total_amount),'Batch status: '+batch.status,'',...recipientRows.map(row=>'@'+row.recipient_username+' — '+money(row.confirmed_amount)+' confirmed — '+row.status)];
     const receiptText = lines.join('\n');
-    try { if (navigator.share) await navigator.share({title:'Bulk transfer receipt',text:receiptText}); else await navigator.clipboard.writeText(receiptText); setNotice(navigator.share?'Receipt share sheet opened.':'Receipt copied. You can paste and share it.'); setNoticeError(false); }
-    catch (e:any) { if (e?.name!=='AbortError') { try { await navigator.clipboard.writeText(receiptText); setNotice('Receipt copied. You can paste and share it.'); setNoticeError(false); } catch { setNotice('Could not share this receipt on this device.'); setNoticeError(true); } } }
+    try { if (navigator.share) await navigator.share({title:'Bulk transfer receipt',text:receiptText}); else await navigator.clipboard.writeText(receiptText); showNotice('receipts', navigator.share?'Receipt share sheet opened.':'Receipt copied. You can paste and share it.'); setNoticeError('receipts', false); }
+    catch (e:any) { if (e?.name!=='AbortError') { try { await navigator.clipboard.writeText(receiptText); showNotice('receipts', 'Receipt copied. You can paste and share it.'); setNoticeError('receipts', false); } catch { showNotice('receipts', 'Could not share this receipt on this device.'); setNoticeError('receipts', true); } } }
+  }
+
+  async function continueBulkRecipients(batchId: string, recipients: Result[], startIndex: number, perPlayer: number, pinValue: string) {
+    for (let i=startIndex;i<recipients.length;i++) {
+      const row=recipients[i];
+      showNotice('bulk', 'Sending to @'+row.recipient_username+' ('+(i+1)+' of '+recipients.length+').');
+      setNoticeError('bulk', false);
+      const started=await callMoneySender({action:'start_transfer',recipientId:row.recipient_player_id,recipientUsername:row.recipient_username,amount:perPlayer,bulkBatchId:batchId,bulkRecipientId:row.id});
+      setTransferJob(started.job); setTransferChunks([]);
+      const outcome=await runTransfer(started.job.id,pinValue);
+      const status=await callMoneySender({action:'transfer_status',transferId:started.job.id});
+      if (outcome==='needs_2fa') {
+        setPendingBulkRun({batchId,recipients,amount:perPlayer,pin:pinValue,currentTransferId:started.job.id,nextIndex:i+1});
+        return false;
+      }
+      if (status.job?.status!=='completed') {
+        setPendingBulkRun(null);
+        showNotice('bulk', 'Bulk transfer stopped at @'+row.recipient_username+'. Check the grouped receipt and resolve this transfer before continuing.');
+        setNoticeError('bulk', true);
+        await loadBulkReceipts();
+        return false;
+      }
+    }
+    setPendingBulkRun(null);
+    setBulkUsernames(''); setBulkAmount(''); setPin('');
+    await loadBulkReceipts();
+    showNotice('bulk', 'Bulk distribution completed. All '+recipients.length+' recipients have confirmed receipts.');
+    setNoticeError('bulk', false);
+    return true;
+  }
+
+  async function resumeQueuedBulk(batch: Result, rows: Result[]) {
+    if (!connected || !emailVerified) {
+      showNotice('bulk', 'Reconnect LagosLife and verify this browser device before continuing the batch.');
+      setNoticeError('bulk', true);
+      return;
+    }
+    if (transferJob && ['running','paused','unknown'].includes(transferJob.status)) {
+      showNotice('bulk', 'Resolve the current transfer first. No queued recipient has been sent.');
+      setNoticeError('bulk', true);
+      return;
+    }
+    const blocked = rows.some(row => !['completed','queued'].includes(String(row.status)));
+    const queued = rows.filter(row => row.status === 'queued');
+    const perPlayer = Number(batch.amount_each);
+    if (blocked || !queued.length || !Number.isSafeInteger(perPlayer) || perPlayer <= 0) {
+      showNotice('bulk', 'This batch has a recipient requiring review or has no queued recipients left. Check the receipt before continuing.');
+      setNoticeError('bulk', true);
+      return;
+    }
+    const total = perPlayer * queued.length;
+    if (!Number.isSafeInteger(total)) {
+      showNotice('bulk', 'The remaining batch total is too large to process safely.');
+      setNoticeError('bulk', true);
+      return;
+    }
+    if (!window.confirm('Continue this saved batch? Only the '+queued.length+' recipients still marked QUEUED will be sent '+money(perPlayer)+' each. Already completed recipients will not be sent again. Remaining planned total: '+money(total)+'.')) return;
+    setBusy('bulk-resume');
+    try {
+      await continueBulkRecipients(batch.id, queued, 0, perPlayer, pin);
+      await loadBulkReceipts();
+    } catch (e:any) {
+      showNotice('bulk', e.message || 'Could not continue the saved batch. Check its receipt before retrying.');
+      setNoticeError('bulk', true);
+      await loadBulkReceipts();
+    } finally {
+      setBusy('');
+    }
   }
 
   async function sendBulkMoney(e: React.FormEvent) {
     e.preventDefault();
-    const names = bulkUsernames.split(/[\n,;]+/).map(x=>x.trim()).filter(Boolean);
+    const names = bulkUsernames.split(/[\\n,;]+/).map(x=>x.trim()).filter(Boolean);
     const perPlayer = parseAmount(bulkAmount);
-    if (!emailVerified) { setNotice('Verify your Lagos Babies email before starting a transfer.'); setNoticeError(true); return; }
-    if (!names.length || names.length>100) { setNotice('Enter between 1 and 100 usernames.'); setNoticeError(true); return; }
-    if (!Number.isSafeInteger(perPlayer) || perPlayer<=0) { setNotice('Enter a valid amount per player, such as 2B or 1T.'); setNoticeError(true); return; }
+    if (!emailVerified) { showNotice('bulk', 'Verify your Lagos Babies email before starting a transfer.'); setNoticeError('bulk', true); return; }
+    if (!names.length || names.length>100) { showNotice('bulk', 'Enter between 1 and 100 usernames.'); setNoticeError('bulk', true); return; }
+    if (new Set(names.map(x=>x.toLowerCase())).size!==names.length) { showNotice('bulk', 'Remove duplicate usernames before continuing.'); setNoticeError('bulk', true); return; }
+    if (!Number.isSafeInteger(perPlayer) || perPlayer<=0) { showNotice('bulk', 'Enter a valid amount per player, such as 2B or 1T.'); setNoticeError('bulk', true); return; }
     const total = perPlayer*names.length;
-    if (!Number.isSafeInteger(total)) { setNotice('The combined bulk total is too large to process safely.'); setNoticeError(true); return; }
+    if (!Number.isSafeInteger(total)) { showNotice('bulk', 'The combined bulk total is too large to process safely.'); setNoticeError('bulk', true); return; }
     if (!window.confirm('Send '+money(perPlayer)+' to EACH of '+names.length+' players? Total planned disbursement: '+money(total)+'. Transfers will be processed one player at a time.')) return;
-    setBusy('bulk-start'); setNotice('Checking all recipient usernames. No money is sent during this check.'); setNoticeError(false);
+    setBusy('bulk-start'); showNotice('bulk', 'Checking all recipient usernames. No money is sent during this check.'); setNoticeError('bulk', false);
     try {
       const created = await callMoneySender({action:'start_bulk_transfer',usernames:names,amountEach:perPlayer});
       setBulkBatchOpen(true);
-      for (let i=0;i<created.recipients.length;i++) {
-        const row = created.recipients[i];
-        setNotice('Sending to @'+row.recipient_username+' ('+(i+1)+' of '+created.recipients.length+').');
-        const started = await callMoneySender({action:'start_transfer',recipientId:row.recipient_player_id,recipientUsername:row.recipient_username,amount:perPlayer,bulkBatchId:created.batch.id,bulkRecipientId:row.id});
-        setTransferJob(started.job); setTransferChunks([]);
-        await runTransfer(started.job.id,pin);
-        const status = await callMoneySender({action:'transfer_status',transferId:started.job.id});
-        if (status.job?.status!=='completed') { setNotice('Bulk transfer paused at @'+row.recipient_username+'. Check the grouped receipt before continuing.'); setNoticeError(true); break; }
-      }
-      setBulkUsernames(''); setBulkAmount(''); setPin('');
+      await continueBulkRecipients(created.batch.id,created.recipients,0,perPlayer,pin);
+    } catch (e:any) {
+      showNotice('bulk', e.message || 'Bulk transfer could not be started. Check the batch receipt before retrying.');
+      setNoticeError('bulk', true);
       await loadBulkReceipts();
-    } catch (e:any) { setNotice(e.message || 'Bulk transfer could not be started. Check the batch receipt before retrying.'); setNoticeError(true); await loadBulkReceipts(); }
-    finally { setBusy(''); }
+    } finally { setBusy(''); }
   }
   async function findRecipient(e: React.FormEvent) {
     e.preventDefault(); setBusy('lookup'); setVerifiedRecipient(null);
     try {
       const result = await callMoneySender({ action: 'lookup', username: recipient });
       setVerifiedRecipient(result.recipient);
-      setNotice('Recipient verified: @' + result.recipient.username);
-      setNoticeError(false);
-    } catch (e: any) { setNotice(e.message || 'Recipient lookup failed.'); setNoticeError(true); }
+      showNotice('recipient', 'Recipient verified: @' + result.recipient.username);
+      setNoticeError('recipient', false);
+    } catch (e: any) { showNotice('recipient', e.message || 'Recipient lookup failed.'); setNoticeError('recipient', true); }
     finally { setBusy(''); }
   }
 
@@ -368,7 +480,7 @@ export default function MoneySender() {
     e.preventDefault();
     if (!verifiedRecipient) return;
     const parsed = parseAmount(amount);
-    if (!Number.isSafeInteger(parsed) || parsed <= 0) { setNotice('Enter a valid whole-number amount. Use values such as 1B, 50B or 1T.'); setNoticeError(true); return; }
+    if (!Number.isSafeInteger(parsed) || parsed <= 0) { showNotice('single', 'Enter a valid whole-number amount. Use values such as 1B, 50B or 1T.'); setNoticeError('single', true); return; }
 
     setBusy('send');
     try {
@@ -376,13 +488,13 @@ export default function MoneySender() {
       setTransferJob(started.job);
       setTransferChunks([]);
       setAmount('');
-      setNotice('Transfer created. Sending the first chunk...');
-      setNoticeError(false);
+      showNotice('single', 'Transfer created. Sending the first chunk...');
+      setNoticeError('single', false);
       setBusy('');
       await runTransfer(started.job.id,pin);
     } catch (e: any) {
-      setNotice(e.message || 'Could not start the transfer.');
-      setNoticeError(true);
+      showNotice('single', e.message || 'Could not start the transfer.');
+      setNoticeError('single', true);
     } finally { setBusy(''); }
   }
 
@@ -397,19 +509,28 @@ export default function MoneySender() {
       const savedPin = pendingTransfer.pin || '';
       setPendingTransfer(null);
       await runTransfer(transferId,savedPin);
+      if (pendingBulkRun?.currentTransferId===transferId) {
+        const status=await callMoneySender({action:'transfer_status',transferId});
+        if (status.job?.status==='completed') {
+          await continueBulkRecipients(pendingBulkRun.batchId,pendingBulkRun.recipients,pendingBulkRun.nextIndex,pendingBulkRun.amount,pendingBulkRun.pin);
+        } else {
+          showNotice('bulk', 'The current recipient is not confirmed as completed. Remaining recipients were not sent.');
+          setNoticeError('bulk', true);
+          await loadBulkReceipts();
+        }
+      }
     } catch (e: any) {
-      setNotice(e.message || 'LagosLife verification or transfer failed.');
-      setNoticeError(true);
+      showNotice('progress', e.message || 'LagosLife verification or transfer failed.');
+      setNoticeError('progress', true);
     } finally { setBusy(''); }
   }
-
   async function disconnect() {
     setBusy('logout');
     try {
       await callMoneySender({ action: 'logout' });
       setConnected(false); setBalance(null); setVerifiedRecipient(null);
-      setNotice('LagosLife account disconnected from this device.'); setNoticeError(false);
-    } catch (e: any) { setNotice(e.message || 'Could not disconnect account.'); setNoticeError(true); }
+      showNotice('account', 'LagosLife account disconnected from this device.'); setNoticeError('account', false);
+    } catch (e: any) { showNotice('account', e.message || 'Could not disconnect account.'); setNoticeError('account', true); }
     finally { setBusy(''); }
   }
 
@@ -421,7 +542,8 @@ export default function MoneySender() {
       <div className="ms-security-note"><LockKeyhole size={17}/><span>Your LagosLife session is encrypted and handled by the secure server. Lagos Babies points are not used for these transfers.</span></div>
       {connected && !emailVerified && (
         <div className="ms-card ms-email-verification">
-          <div className="ms-card-heading"><LockKeyhole size={22}/><div><h2>Verify your email once</h2><p>Before your first Money Sender transfer, we will send a 6-digit code to your confirmed Lagos Babies account email. This authorization stays with your account, even if you disconnect LagosLife.</p></div></div>
+          <div className="ms-card-heading"><LockKeyhole size={22}/><div><h2>Verify your email once</h2><p>Before your first Money Sender transfer, we send one 6-digit code to your confirmed Lagos Babies email. This verification is saved for this browser device and shared by Single Transfer, Bulk Distribution and Auto-Sprayer. A new device must verify separately. It remains active on this device even if you disconnect LagosLife.</p></div></div>
+          {renderNotice('email')}
           {!emailCodeSent ? (
             <button type="button" className="primary-btn" onClick={requestFirstTransferEmailCode} disabled={!!busy}>{busy==="email-send"?"Sending code...":"Send verification code"}</button>
           ) : (
@@ -433,9 +555,12 @@ export default function MoneySender() {
           )}
         </div>
       )}
-      {!connected ? (
+      {restoringSession ? (
+        <div className="ms-card"><div className="ms-card-heading"><RefreshCw size={22}/><div><h2>Restoring your session</h2><p>Checking your saved LagosLife connection. You will stay signed in after refreshing while your secure session remains valid.</p></div></div></div>
+      ) : !connected ? (
         <div className="ms-card">
           <div className="ms-card-heading"><WalletCards size={22}/><div><h2>Connect LagosLife</h2><p>Sign in with your own LagosLife account.</p></div></div>
+          {renderNotice('account')}
           {twoFactor ? (
             <form className="ms-form" onSubmit={verifyCode}>
               <p>{challengeInfo}</p>
@@ -455,8 +580,10 @@ export default function MoneySender() {
           {legacyPending && (
             <div className="ms-card ms-transfer-progress">
               <div className="ms-card-heading"><LockKeyhole size={20}/><div><h2>Resume pending LagosLife transfer</h2><p>Original transfer to @{legacyPending.recipient_username} · {money(legacyPending.amount)}. This uses the original transaction reference, not a new payment.</p></div></div>
+              {renderNotice('progress')}
               <form className="ms-form" onSubmit={resumeLegacyTransfer}>
                 <label>6-DIGIT LAGOSLIFE VERIFICATION CODE<input value={legacyCode} onChange={e=>setLegacyCode(e.target.value.replace(/\D/g,'').slice(0,6))} inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="Enter LagosLife code" required/></label>
+                <label>TRANSACTION PIN (IF REQUIRED)<input type="password" inputMode="numeric" maxLength={4} value={legacyPin} onChange={e=>setLegacyPin(e.target.value.replace(/\D/g,'').slice(0,4))} placeholder="Enter your 4-digit PIN if LagosLife asks"/></label>
                 <button className="primary-btn" disabled={busy==='legacy-recovery' || legacyCode.length!==6}>{busy==='legacy-recovery'?'Verifying original transfer...':'Verify & resume original transfer'}</button>
               </form>
               <small className="ms-amount-help">Only continue if you requested this exact transfer. Never share the code with anyone.</small>
@@ -466,8 +593,17 @@ export default function MoneySender() {
             <div><span>YOUR LAGOSLIFE WALLET BALANCE</span><strong>{money(balance?.walletBalance)}</strong><small>Bank savings: {money(balance?.bankSavings)}</small></div>
             <button className="ms-icon-btn" onClick={refreshBalance} disabled={!!busy}><RefreshCw size={17}/></button>
           </div>
-          <div className="ms-card">
+          {renderNotice('balance')}
+          <nav className="ms-tabs" aria-label="Money Sender options">
+            <button type="button" className={activeTab==='single'?'active':''} aria-pressed={activeTab==='single'} onClick={()=>setActiveTab('single')}>Single transfer</button>
+            <button type="button" className={activeTab==='bulk'?'active':''} aria-pressed={activeTab==='bulk'} onClick={()=>{setActiveTab('bulk');void loadBulkReceipts();}}>Bulk distribution</button>
+            <button type="button" className={activeTab==='auto'?'active':''} aria-pressed={activeTab==='auto'} onClick={()=>setActiveTab('auto')}>Auto-Sprayer</button>
+          </nav>
+          {emailVerified && <div className="ms-schedule-status ms-verification-active"><LockKeyhole size={18}/><div><b>One-time email verification active</b><p>Your email verification applies to all three transfer modes on this device. A new device must verify separately. LagosLife may still request a fresh security code if its session expires or it requires extra verification.</p></div></div>}
+          {activeTab==='single' && <div className="ms-card">
             <div className="ms-card-heading"><ArrowUpRight size={22}/><div><h2>Send money</h2><p>Transfers are deducted from your real LagosLife game wallet.</p></div></div>
+            {renderNotice('recipient')}
+            {renderNotice('single')}
             <form className="ms-form" onSubmit={findRecipient}>
               <label>RECIPIENT LAGOSLIFE USERNAME<input value={recipient} onChange={e=>{setRecipient(e.target.value);setVerifiedRecipient(null);}} placeholder="Enter exact username" required/></label>
               <button className="ms-secondary-btn" disabled={busy==='lookup' || !recipient.trim()}>{busy==='lookup'?'Checking...':'Verify recipient'}</button>
@@ -479,27 +615,29 @@ export default function MoneySender() {
                 <div className="ms-amount-presets" aria-label="Suggested amounts">
                   {['1B','50B','100B','500B','1T','2T'].map(value=><button type="button" key={value} className={amount===value?'active':''} onClick={()=>setAmount(value)}>{value}</button>)}
                 </div>
-                <small className="ms-amount-help">Suggestions only. Enter any positive whole-number amount. B = billion · T = trillion.</small>
+                <small className="ms-amount-help">Suggestions only. Enter any positive whole-number amount. B = billion · T = trillion. Transfers are limited to 1,000 chunks of up to ₦100B each.</small>
                 <label>TRANSACTION PIN (IF REQUIRED)<input type="password" inputMode="numeric" maxLength={4} value={pin} onChange={e=>setPin(e.target.value.replace(/\D/g,'').slice(0,4))} placeholder="4-digit PIN"/></label>
                 <button className="primary-btn" disabled={busy==='send' || transferRunning}>{busy==='send'?'Starting transfer...':'Confirm & send money'}</button>
               </form>
             )}
-            {stepTwoFactor && (
-              <form className="ms-form ms-transfer-form" onSubmit={confirmStepTwoFactor}>
-                <div className="ms-recipient"><LockKeyhole size={18}/><div><b>Additional LagosLife verification</b><small>Your transfer is pending. Enter the 6-digit code to continue.</small></div></div>
-                <label>VERIFICATION CODE<input value={stepCode} onChange={e=>setStepCode(e.target.value.replace(/\D/g,'').slice(0,6))} inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="6-digit code" required/></label>
-                <button className="primary-btn" disabled={busy==='step2fa' || stepCode.length!==6}>{busy==='step2fa'?'Verifying & sending...':'Verify & continue transfer'}</button>
-              </form>
-            )}
-          </div>
+
+          </div>}
+          {stepTwoFactor && (
+            <form className="ms-form ms-transfer-form" onSubmit={confirmStepTwoFactor}>
+              <div className="ms-recipient"><LockKeyhole size={18}/><div><b>Additional LagosLife verification</b><small>Enter the 6-digit LagosLife code. Once accepted, the updated secure session is shared by Single Transfer, Bulk Distribution and Auto-Sprayer while LagosLife keeps it valid.</small></div></div>
+              <label>VERIFICATION CODE<input value={stepCode} onChange={e=>setStepCode(e.target.value.replace(/\D/g,'').slice(0,6))} inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="6-digit code" required/></label>
+              <button className="primary-btn" disabled={busy==='step2fa' || stepCode.length!==6}>{busy==='step2fa'?'Verifying & sending...':'Verify & continue transfer'}</button>
+            </form>
+          )}
           {transferJob && (
             <div className="ms-card ms-transfer-progress">
+              {renderNotice('progress')}
               <div className="ms-card-heading"><RefreshCw size={20}/><div><h2>Transfer progress</h2><p>@{transferJob.recipient_username} · {money(transferJob.confirmed_amount)} of {money(transferJob.total_amount)} confirmed</p></div></div>
               <div className="ms-progress-track"><div className="ms-progress-fill" style={{width:Math.min(100,Number(transferJob.confirmed_amount)/Number(transferJob.total_amount)*100)+'%'}}/></div>
               <div className="ms-progress-meta"><b>{Math.min(100,Math.round(Number(transferJob.confirmed_amount)/Number(transferJob.total_amount)*100))}%</b><span>{transferChunks.filter(chunk=>chunk.status==='succeeded').length} / {transferJob.chunk_count} chunks confirmed</span></div>
-              <small className="ms-amount-help">{Number(transferJob.total_amount)>=1000000000000 ? 'Transfers of ₦1T and above are split into chunks of up to ₦100B, with the LagosLife cooldown between chunks.' : 'Transfers below ₦1T are sent as one request.'}</small>
+              <small className="ms-amount-help">{Number(transferJob.total_amount)>100000000000 ? 'Transfers above ₦100B are split into chunks of up to ₦100B, with the LagosLife cooldown between chunks.' : 'Transfers up to ₦100B are sent as one request.'}</small>
               {transferJob.status==='running' && !transferRunning && (
-                <label className="ms-resume-pin">TRANSACTION PIN (IF REQUIRED)<input type="password" inputMode="numeric" maxLength={4} value={pin} onChange={e=>setPin(e.target.value)} placeholder="Enter PIN if required"/></label>
+                <label className="ms-resume-pin">TRANSACTION PIN (IF REQUIRED)<input type="password" inputMode="numeric" maxLength={4} value={pin} onChange={e=>setPin(e.target.value.replace(/\D/g,'').slice(0,4))} placeholder="Enter PIN if required"/></label>
               )}
               {['running','paused','unknown'].includes(transferJob.status) && (
                 <div className="ms-progress-actions">
@@ -507,7 +645,7 @@ export default function MoneySender() {
                   {transferJob.status==='running' && (
                     <>
                       <button type="button" className="ms-secondary-btn" onClick={pauseTransfer} disabled={!!busy}>{busy==='pause-transfer'?'Pausing...':'Pause transfer'}</button>
-                      {!transferRunning && <button type="button" className="primary-btn" onClick={resumeTransfer} disabled={!!busy}>Resume transfer</button>}
+                      {!transferRunning && <button type="button" className="primary-btn" onClick={resumeTransfer} disabled={!!busy}>{transferJob.cancel_requested?'Finish cancellation':'Resume transfer'}</button>}
                       <button type="button" className="ms-secondary-btn" onClick={cancelTransfer} disabled={!!busy || transferJob.cancel_requested}>{busy==='cancel-transfer'?'Cancelling...':'Cancel remaining chunks'}</button>
                     </>
                   )}
@@ -522,15 +660,17 @@ export default function MoneySender() {
               {transferJob.status==='paused' && <small className="ms-amount-help">Paused safely. Completed chunks remain sent; resuming continues with the next uncompleted chunk.</small>}
               {transferJob.status==='completed' && <small className="ms-amount-help">All chunks were confirmed successfully.</small>}
               {transferJob.status==='cancelled' && <small className="ms-amount-help">Remaining chunks were cancelled. Completed chunks were not reversed.</small>}
+              {transferJob.status==='failed' && <small className="ms-amount-help">LagosLife did not confirm the payment. Check your wallet and transaction history before attempting another transfer.</small>}
               {transferJob.status==='unknown' && <small className="ms-amount-help">A chunk has an uncertain outcome. Check your LagosLife wallet/ledger before taking further action. Do not resend it.</small>}
             </div>
           )}
-          <div className="ms-card ms-bulk-card">
+          {activeTab==='bulk' && <><div className="ms-card ms-bulk-card">
             <div className="ms-card-heading"><WalletCards size={22}/><div><h2>Bulk transfer</h2><p>Enter one amount and every listed player receives that same amount. Maximum 100 usernames per batch.</p></div></div>
+            {renderNotice('bulk')}
             <form className="ms-form" onSubmit={sendBulkMoney}>
               <label>RECIPIENT USERNAMES (ONE PER LINE OR COMMA-SEPARATED)<textarea rows={5} value={bulkUsernames} onChange={e=>setBulkUsernames(e.target.value)} placeholder={"PlayerOne\nPlayerTwo\nPlayerThree"} required/></label>
               <label>AMOUNT EACH PLAYER RECEIVES<input type="text" value={bulkAmount} onChange={e=>setBulkAmount(e.target.value.toUpperCase().replace(/[^0-9.BT,]/g,""))} placeholder="e.g. 2B" required/></label>
-              <small className="ms-amount-help">The amount is per recipient, not shared between recipients. Each recipient receives the full amount in one request below ₦1T; amounts of ₦1T and above are split into 100B chunks.</small>
+              <small className="ms-amount-help">The amount is per recipient, not shared between recipients. Each recipient receives the full amount in one request up to ₦100B; larger amounts are split into 100B chunks. A bulk batch is limited to 1,000 payment chunks across all recipients.</small>
               <label>TRANSACTION PIN (IF REQUIRED)<input type="password" inputMode="numeric" maxLength={4} value={pin} onChange={e=>setPin(e.target.value.replace(/\D/g,'').slice(0,4))} placeholder="4-digit PIN"/></label>
               <button className="primary-btn" disabled={!!busy || transferRunning}>{busy==="bulk-start"?"Checking recipients...":"Review & send bulk transfer"}</button>
             </form>
@@ -539,21 +679,27 @@ export default function MoneySender() {
             <details open={bulkBatchOpen} onToggle={e=>setBulkBatchOpen((e.currentTarget as HTMLDetailsElement).open)}>
               <summary><span><b>Bulk transfer receipts</b><small>{bulkReceipts.length} saved batches · grouped by transfer</small></span><span className="ms-receipt-chevron">⌄</span></summary>
               <div className="ms-receipt-list">
+                {renderNotice('receipts')}
                 {bulkReceipts.length===0 ? <p className="ms-amount-help">Your completed and partial bulk transfer receipts will appear here.</p> : bulkReceipts.map(batch=>{
                   const rows=bulkReceiptRecipients.filter(row=>row.batch_id===batch.id);
                   return <div className="ms-receipt-batch" key={batch.id}>
                     <div className="ms-receipt-batch-head"><div><b>{rows.length} recipients · {money(batch.amount_each)} each</b><small>{new Date(batch.created_at).toLocaleString()} · {batch.status}</small></div><button type="button" className="ms-secondary-btn" onClick={()=>shareReceipt(batch,rows)}>Share receipt</button></div>
                     <div className="ms-receipt-rows">{rows.map(row=><div className="ms-receipt-row" key={row.id}><span>@{row.recipient_username}</span><b>{money(row.confirmed_amount)}</b><small>{row.status}</small></div>)}</div>
                     <div className="ms-receipt-total">Batch total: {money(rows.reduce((sum,row)=>sum+Number(row.confirmed_amount||0),0))} confirmed of {money(batch.total_amount)}</div>
+                    {rows.some(row=>row.status==='queued') && <button type="button" className="primary-btn" onClick={()=>void resumeQueuedBulk(batch,rows)} disabled={!!busy || transferRunning || Boolean(transferJob && ['running','paused','unknown'].includes(transferJob.status))}>{busy==='bulk-resume'?'Continuing saved batch...':'Continue queued recipients'}</button>}
                   </div>;
                 })}
               </div>
             </details>
-          </div>
+          </div></>}
+          {activeTab==='auto' && <div className="ms-card ms-auto-card">
+            <div className="ms-card-heading"><RefreshCw size={22}/><div><h2>Auto-Sprayer</h2><p>Schedule equal-amount distributions to one player or a list of players.</p></div></div>
+            <div className="ms-schedule-status"><LockKeyhole size={20}/><div><b>Scheduling is being prepared securely</b><p>One-time, daily, weekly and monthly schedules will use Nigeria time (WAT). The system must be able to verify each run and prevent duplicate payments before scheduling can be enabled.</p></div></div>
+            <p className="ms-amount-help">No schedule has been created and no money will be sent from this section yet. Your existing Single Transfer and Bulk Distribution tools remain available.</p>
+          </div>}
           <div className="ms-card ms-disconnect"><div><b>LagosLife account connected</b><small>Disconnect when you finish using Money Sender.</small></div><button className="ms-secondary-btn" onClick={disconnect} disabled={!!busy}>{busy==='logout'?'Disconnecting...':'Disconnect'}</button></div>
         </>
       )}
-      {notice && <div className={'ms-notice '+(noticeError?'error':'')}><span>{noticeError?<CircleAlert size={17}/>:<CheckCircle2 size={17}/>}</span>{cooldownSeconds>0 && notice.startsWith('Please wait ') ? `Please wait ${cooldownSeconds}s before sending again from this LagosLife account.` : notice}</div>}
       <p className="money-sender-note">Transfers affect your real LagosLife game balance, not Lagos Babies points. Always verify the recipient and amount before confirming. Never share your LagosLife password, PIN or verification code with anyone.</p>
     </section>
   );
