@@ -3,6 +3,9 @@
 -- each due run through the existing interactive Bulk Distribution flow.
 create extension if not exists pg_cron;
 
+create schema if not exists private;
+revoke all on schema private from public, anon, authenticated;
+
 alter table public.money_sender_schedule_runs
   add constraint money_sender_schedule_runs_id_user_unique unique (id, user_id),
   add column if not exists bulk_batch_id uuid references public.money_sender_bulk_batches(id) on delete set null;
@@ -36,7 +39,7 @@ alter table public.money_sender_schedule_run_recipients enable row level securit
 revoke all on public.money_sender_schedule_run_recipients from anon, authenticated;
 grant all on public.money_sender_schedule_run_recipients to service_role;
 
-create or replace function public.money_sender_prepare_due_schedule_runs(p_limit integer default 5)
+create or replace function private.money_sender_prepare_due_schedule_runs(p_limit integer default 5)
 returns integer
 language plpgsql
 security definer
@@ -128,13 +131,12 @@ begin
   return v_created;
 end;
 $$;
-revoke all on function public.money_sender_prepare_due_schedule_runs(integer) from public, anon, authenticated;
-grant execute on function public.money_sender_prepare_due_schedule_runs(integer) to service_role;
+revoke all on function private.money_sender_prepare_due_schedule_runs(integer) from public, anon, authenticated, service_role;
 
 -- Runs are prepared every minute. They remain queued until the owner manually
 -- reviews the total and confirms the payment batch in the website.
 select cron.schedule(
   'money-sender-auto-sprayer-due-runs',
   '* * * * *',
-  $$ select public.money_sender_prepare_due_schedule_runs(5); $$
+  $ select private.money_sender_prepare_due_schedule_runs(5); $
 );
