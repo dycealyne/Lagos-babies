@@ -159,7 +159,7 @@ Deno.serve(async req => {
       const res = await provider("/api/auth/2fa",cookie,"POST",{action:"login",challenge,code});
       const data = await readJson(res);
       cookie = mergeCookies(cookie,cleanCookieParts(res.headers));
-      if (!res.ok || data.error) return json({error:data.error || "LagosLife verification failed."},res.ok ? 400 : res.status);
+      if (!res.ok || data.error || data.success === false) return json({error:data.error || "LagosLife verification failed."},res.ok ? 400 : res.status);
       const verify = await provider("/api/auth/me",cookie);
       const me = await readJson(verify);
       if (!verify.ok || !me.user) return json({error:"LagosLife session verification failed after 2FA."},502);
@@ -175,7 +175,7 @@ Deno.serve(async req => {
       const res = await provider("/api/auth/2fa",cookie,"POST",{action:"step",code});
       const data = await readJson(res);
       cookie = mergeCookies(cookie,cleanCookieParts(res.headers));
-      if (!res.ok || data.error) return json({error:data.error || "LagosLife two-step verification failed."},res.ok ? 400 : res.status);
+      if (!res.ok || data.error || data.success === false) return json({error:data.error || "LagosLife two-step verification failed."},res.ok ? 400 : res.status);
       const verify = await provider("/api/auth/me",cookie);
       const me = await readJson(verify);
       if (!verify.ok || !me.user) return json({error:"LagosLife did not confirm the updated session after two-step verification."},502);
