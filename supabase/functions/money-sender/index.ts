@@ -159,7 +159,7 @@ Deno.serve(async req => {
       const res = await provider("/api/auth/2fa",cookie,"POST",{action:"login",challenge,code});
       const data = await readJson(res);
       cookie = mergeCookies(cookie,cleanCookieParts(res.headers));
-      if (!res.ok) return json({error:data.error || "LagosLife verification failed."},res.status);
+      if (!res.ok || data.error) return json({error:data.error || "LagosLife verification failed."},res.ok ? 400 : res.status);
       const verify = await provider("/api/auth/me",cookie);
       const me = await readJson(verify);
       if (!verify.ok || !me.user) return json({error:"LagosLife session verification failed after 2FA."},502);
@@ -865,7 +865,7 @@ Deno.serve(async req => {
           await checkDbWrite(supabase.from("money_sender_transfer_jobs").update({confirmed_amount:String(confirmedFromDurableChunks),updated_at:new Date().toISOString()}).eq("id",jobId));
           return json({error:data.error || "LagosLife is rate limiting transfers.",retryIn,status:"cooldown",job},429);
         }
-        if (res.status === 200) {
+        if (res.status === 200 && !data.error && data.success !== false) {
           const previouslyConfirmed = (chunks || []).filter((c:any)=>c.status==="succeeded")
             .reduce((sum:number,c:any)=>sum+Number(c.amount || 0),0);
           const confirmed = previouslyConfirmed + Number(next.amount);
@@ -1033,7 +1033,7 @@ Deno.serve(async req => {
           await checkDbWrite(supabase.from("money_sender_transfers").update({status:"pending",provider_response:data,updated_at:new Date().toISOString()}).eq("id",tx.id));
           return json({sent:false,transferId:tx.id,retryIn:Math.max(31,retryIn),error:data.error || "LagosLife is rate limiting transfers. Wait before retrying."},429);
         }
-        const status = res.status === 200 ? "succeeded" : (res.status >= 500 ? "unknown" : "failed");
+        const status = res.status === 200 && !data.error && data.success !== false ? "succeeded" : (res.status >= 500 ? "unknown" : "failed");
         await checkDbWrite(supabase.from("money_sender_transfers").update({status,provider_response:data,updated_at:new Date().toISOString()}).eq("id",tx.id));
         if (res.status === 200) return json({sent:true,transferId:tx.id,amount,recipientUsername});
         return json({sent:false,transferId:tx.id,error:data.error || "LagosLife did not confirm this transfer.",status},res.status);
