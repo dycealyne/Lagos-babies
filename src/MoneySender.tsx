@@ -302,6 +302,11 @@ export default function MoneySender() {
       const result = await callMoneySender({ action: 'complete_login_2fa', code });
       if (!result.authenticated) throw new Error('LagosLife verification was not completed.');
       setTwoFactor(false); setCode(''); setConnected(true);
+      try {
+        const verification = await callMoneySender({action:'email_verification_status'});
+        setEmailVerified(Boolean(verification.verified));
+        setEmailCodeSent(Boolean(verification.codePending));
+      } catch { /* verification status can be restored after refresh */ }
       await refreshBalance();
       showNotice('account', 'LagosLife account connected successfully.'); setNoticeError('account', false);
     } catch (e: any) { showNotice('account', e.message || 'Verification failed.'); setNoticeError('account', true); }
