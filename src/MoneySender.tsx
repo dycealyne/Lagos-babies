@@ -607,7 +607,7 @@ export default function MoneySender() {
               <div className="ms-card-heading"><RefreshCw size={20}/><div><h2>Transfer progress</h2><p>@{transferJob.recipient_username} · {money(transferJob.confirmed_amount)} of {money(transferJob.total_amount)} confirmed</p></div></div>
               <div className="ms-progress-track"><div className="ms-progress-fill" style={{width:Math.min(100,Number(transferJob.confirmed_amount)/Number(transferJob.total_amount)*100)+'%'}}/></div>
               <div className="ms-progress-meta"><b>{Math.min(100,Math.round(Number(transferJob.confirmed_amount)/Number(transferJob.total_amount)*100))}%</b><span>{transferChunks.filter(chunk=>chunk.status==='succeeded').length} / {transferJob.chunk_count} chunks confirmed</span></div>
-              <small className="ms-amount-help">{Number(transferJob.total_amount)>=1000000000000 ? 'Transfers of ₦1T and above are split into chunks of up to ₦100B, with the LagosLife cooldown between chunks.' : 'Transfers below ₦1T are sent as one request.'}</small>
+              <small className="ms-amount-help">{Number(transferJob.total_amount)>100000000000 ? 'Transfers above ₦100B are split into chunks of up to ₦100B, with the LagosLife cooldown between chunks.' : 'Transfers up to ₦100B are sent as one request.'}</small>
               {transferJob.status==='running' && !transferRunning && (
                 <label className="ms-resume-pin">TRANSACTION PIN (IF REQUIRED)<input type="password" inputMode="numeric" maxLength={4} value={pin} onChange={e=>setPin(e.target.value.replace(/\D/g,'').slice(0,4))} placeholder="Enter PIN if required"/></label>
               )}
@@ -641,7 +641,7 @@ export default function MoneySender() {
             <form className="ms-form" onSubmit={sendBulkMoney}>
               <label>RECIPIENT USERNAMES (ONE PER LINE OR COMMA-SEPARATED)<textarea rows={5} value={bulkUsernames} onChange={e=>setBulkUsernames(e.target.value)} placeholder={"PlayerOne\nPlayerTwo\nPlayerThree"} required/></label>
               <label>AMOUNT EACH PLAYER RECEIVES<input type="text" value={bulkAmount} onChange={e=>setBulkAmount(e.target.value.toUpperCase().replace(/[^0-9.BT,]/g,""))} placeholder="e.g. 2B" required/></label>
-              <small className="ms-amount-help">The amount is per recipient, not shared between recipients. Each recipient receives the full amount in one request below ₦1T; amounts of ₦1T and above are split into 100B chunks.</small>
+              <small className="ms-amount-help">The amount is per recipient, not shared between recipients. Each recipient receives the full amount in one request up to ₦100B; larger amounts are split into 100B chunks.</small>
               <label>TRANSACTION PIN (IF REQUIRED)<input type="password" inputMode="numeric" maxLength={4} value={pin} onChange={e=>setPin(e.target.value.replace(/\D/g,'').slice(0,4))} placeholder="4-digit PIN"/></label>
               <button className="primary-btn" disabled={!!busy || transferRunning}>{busy==="bulk-start"?"Checking recipients...":"Review & send bulk transfer"}</button>
             </form>
