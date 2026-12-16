@@ -305,7 +305,7 @@ Deno.serve(async req => {
       for (const job of jobs || []) jobsById.set(job.id,job);
       const reconciledRecipients = (recipients || []).map((recipient:any)=>{
         const job = recipient.transfer_job_id ? jobsById.get(recipient.transfer_job_id) : null;
-        if (!job || !["completed","cancelled","failed","unknown"].includes(job.status)) return recipient;
+        if (!job || !["running","paused","completed","cancelled","failed","unknown"].includes(job.status)) return recipient;
         return {...recipient,status:job.status,confirmed_amount:String(job.confirmed_amount || 0)};
       });
       const recipientsByBatch = new Map<string,any[]>();
@@ -320,11 +320,12 @@ Deno.serve(async req => {
         const statuses = rows.map((r:any)=>r.status);
         let status = batch.status;
         if (statuses.every((s:string)=>s==="completed")) status = "completed";
+        else if (statuses.every((s:string)=>s==="cancelled")) status = "cancelled";
         else if (statuses.includes("unknown")) status = "unknown";
         else if (statuses.some((s:string)=>s==="running")) status = "running";
         else if (statuses.some((s:string)=>s==="paused")) status = "paused";
-        else if (statuses.some((s:string)=>s==="completed" || s==="failed" || s==="cancelled")) status = "partial";
         else if (statuses.every((s:string)=>s==="queued")) status = "queued";
+        else if (statuses.some((s:string)=>s==="completed" || s==="failed" || s==="cancelled")) status = "partial";
         return {...batch,status};
       });
       return json({batches:reconciledBatches,recipients:reconciledRecipients});
