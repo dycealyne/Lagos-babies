@@ -1149,19 +1149,18 @@ Deno.serve(async req => {
       const runRecipientPages=await Promise.all(runIds.map(runId=>supabase.from("money_sender_schedule_run_recipients").select("*").eq("user_id",uid).eq("run_id",runId).order("sort_order")));
       const runRecipients:any[]=[];
       for(const page of runRecipientPages){if(page.error) throw page.error; runRecipients.push(...(page.data||[]));}
-      const bulkRecipientIds=runRecipients.map((row:any)=>row.bulk_recipient_id).filter(Boolean);
-      let bulkRowsForRuns:any[]=[];
-      if(bulkRecipientIds.length){
-        const {data:bulkRows,error:bulkRowsError}=await supabase.from("money_sender_bulk_recipients").select("id,status,confirmed_amount").eq("user_id",uid).in("id",bulkRecipientIds);
-        if(bulkRowsError) throw bulkRowsError;
-        bulkRowsForRuns=bulkRows||[];
-        for(const row of runRecipients){
-          const bulkRow=bulkRowsForRuns.find((item:any)=>item.id===row.bulk_recipient_id);
-          if(!bulkRow) continue;
-          const mapped=bulkRow.status==="completed"?"succeeded":(["queued","processing","failed","unknown","cancelled"].includes(bulkRow.status)?bulkRow.status:row.status);
-          row.status=mapped;
-          await checkDbWrite(supabase.from("money_sender_schedule_run_recipients").update({status:mapped,updated_at:new Date().toISOString()}).eq("id",row.id).eq("user_id",uid));
-        }
+      const bulkRecipientPages=await Promise.all((runs||[]).map((run:any)=>{
+        const ids=runRecipients.filter((row:any)=>row.run_id===run.id && row.bulk_recipient_id).map((row:any)=>row.bulk_recipient_id);
+        return ids.length ? supabase.from("money_sender_bulk_recipients").select("id,status,confirmed_amount").eq("user_id",uid).in("id",ids) : Promise.resolve({data:[],error:null});
+      }));
+      const bulkRowsForRuns:any[]=[];
+      for(const page of bulkRecipientPages){if(page.error) throw page.error; bulkRowsForRuns.push(...(page.data||[]));}
+      for(const row of runRecipients){
+        const bulkRow=bulkRowsForRuns.find((item:any)=>item.id===row.bulk_recipient_id);
+        if(!bulkRow) continue;
+        const mapped=bulkRow.status==="completed"?"succeeded":(["queued","processing","failed","unknown","cancelled"].includes(bulkRow.status)?bulkRow.status:row.status);
+        row.status=mapped;
+        await checkDbWrite(supabase.from("money_sender_schedule_run_recipients").update({status:mapped,updated_at:new Date().toISOString()}).eq("id",row.id).eq("user_id",uid));
       }
       const linkedBatchIds=(runs||[]).map((run:any)=>run.bulk_batch_id).filter(Boolean);
       const {data:linkedBatches,error:linkedBatchesError}=linkedBatchIds.length
