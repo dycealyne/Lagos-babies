@@ -1144,6 +1144,12 @@ Deno.serve(async req => {
     }
 
     if (action === "list_schedules") {
+      // Recover a run-claim that crashed before a bulk receipt was created.
+      // A linked batch is never reset here because it may already contain payments.
+      await checkDbWrite(supabase.from("money_sender_schedule_runs")
+        .update({status:"queued",started_at:null,last_error:null,updated_at:new Date().toISOString()})
+        .eq("user_id",uid).eq("status","running").is("bulk_batch_id",null)
+        .lt("started_at",new Date(Date.now()-5*60_000).toISOString()));
       const {data:schedules,error:schedulesError} = await supabase.from("money_sender_schedules")
         .select("*").eq("user_id",uid).order("created_at",{ascending:false}).limit(25);
       if (schedulesError) throw schedulesError;
