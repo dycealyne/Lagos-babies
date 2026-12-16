@@ -514,8 +514,8 @@ Deno.serve(async req => {
       return json({
         cancelledChunks,queuedRecipients:queuedRecipients?.length || 0,waitingForInFlight,unresolvedJobs,
         message: waitingForInFlight || unresolvedJobs
-          ? "All unsent pending chunks and queued bulk recipients were cancelled. A request already in progress or an uncertain result still needs checking; completed chunks remain sent."
-          : "All pending chunks and queued bulk recipients were cancelled. Completed chunks remain sent."
+          ? "All unsent pending chunks and queued bulk recipients were cancelled. Any provider request already in flight may finish, and uncertain results still need checking; completed chunks remain sent."
+          : "Cancellation was requested for all pending chunks and queued bulk recipients. Any provider request already in flight may finish; completed chunks remain sent."
       });
     }
 
@@ -566,7 +566,7 @@ Deno.serve(async req => {
       const { error: updateJobError } = await supabase.from("money_sender_transfer_jobs")
         .update({cancel_requested:true,status:nextStatus,updated_at:now}).eq("id",jobId).eq("user_id",uid);
       if (updateJobError) throw updateJobError;
-      return json({cancelRequested:true,status:nextStatus,message:inFlight?.length ? "Cancellation requested. The current provider request will be allowed to finish; no later chunks will be sent." : "Remaining chunks cancelled. Already completed chunks remain sent."});
+      return json({cancelRequested:true,status:nextStatus,message:"Cancellation requested. Any provider request already in flight will be allowed to finish; no later chunks will be sent. Completed chunks remain sent."});
     }
 
     if (action === "process_transfer_chunk") {
