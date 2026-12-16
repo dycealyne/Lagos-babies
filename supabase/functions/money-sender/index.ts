@@ -526,9 +526,13 @@ Deno.serve(async req => {
         const nextStatus = allSucceeded ? "completed" : isUnknown ? "unknown" : inFlight?.length ? "running" : hasFailedChunk ? "failed" : "cancelled";
         if (isUnknown) unresolvedJobs++;
         if (inFlight?.length) waitingForInFlight++;
-        const { error: updateJobError } = await supabase.from("money_sender_transfer_jobs")
-          .update({cancel_requested:true,status:nextStatus,confirmed_amount:String(confirmed),updated_at:now}).eq("id",job.id).eq("user_id",uid);
+        // cancel-all may race with the final provider response. Only update the
+        // exact state we inspected; never replace a newer terminal state.
+        const { data: updatedJob, error: updateJobError } = await supabase.from("money_sender_transfer_jobs")
+          .update({cancel_requested:true,status:nextStatus,confirmed_amount:String(confirmed),updated_at:now})
+          .eq("id",job.id).eq("user_id",uid).eq("status",job.status).select("id").maybeSingle();
         if (updateJobError) throw updateJobError;
+        if (!updatedJob) continue;
         if (job.bulk_recipient_id && job.bulk_batch_id && nextStatus !== "running") {
           const recipientStatus = nextStatus === "unknown" ? "unknown" : nextStatus === "completed" ? "completed" : nextStatus === "failed" ? "failed" : "cancelled";
           await checkDbWrite(supabase.from("money_sender_bulk_recipients")
