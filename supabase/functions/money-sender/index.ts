@@ -476,7 +476,7 @@ Deno.serve(async req => {
 
     if (action === "cancel_all_transfers") {
       const { data: jobs, error: jobsError } = await supabase.from("money_sender_transfer_jobs")
-        .select("id,status,cancel_requested,bulk_batch_id,bulk_recipient_id")
+        .select("id,status,cancel_requested,chunk_count,bulk_batch_id,bulk_recipient_id")
         .eq("user_id",uid).in("status",["running","paused","unknown"]);
       if (jobsError) throw jobsError;
       let cancelledChunks = 0;
@@ -496,22 +496,34 @@ Deno.serve(async req => {
         const { data: inFlight, error: inFlightError } = await supabase.from("money_sender_transfer_chunks")
           .select("id").eq("job_id",job.id).eq("status","processing").limit(1);
         if (inFlightError) throw inFlightError;
-        const isUnknown = job.status === "unknown";
-        const nextStatus = isUnknown ? "unknown" : inFlight?.length ? "running" : "cancelled";
+        const { data: durableChunks, error: durableError } = await supabase.from("money_sender_transfer_chunks")
+          .select("status,amount").eq("job_id",job.id);
+        if (durableError) throw durableError;
+        const succeededChunks = (durableChunks || []).filter((chunk:any)=>chunk.status==="succeeded");
+        const confirmed = succeededChunks.reduce((sum:number,chunk:any)=>sum+Number(chunk.amount || 0),0);
+        const allSucceeded = (durableChunks || []).length === Number(job.chunk_count)
+          && succeededChunks.length === Number(job.chunk_count);
+        const isUnknown = job.status === "unknown" && !allSucceeded;
+        const nextStatus = allSucceeded ? "completed" : isUnknown ? "unknown" : inFlight?.length ? "running" : "cancelled";
         if (isUnknown) unresolvedJobs++;
         if (inFlight?.length) waitingForInFlight++;
         const { error: updateJobError } = await supabase.from("money_sender_transfer_jobs")
-          .update({cancel_requested:true,status:nextStatus,updated_at:now}).eq("id",job.id).eq("user_id",uid);
+          .update({cancel_requested:true,status:nextStatus,confirmed_amount:String(confirmed),updated_at:now}).eq("id",job.id).eq("user_id",uid);
         if (updateJobError) throw updateJobError;
-        if (job.bulk_recipient_id) {
-          const recipientStatus = isUnknown ? "unknown" : inFlight?.length ? "running" : "cancelled";
+        if (job.bulk_recipient_id && job.bulk_batch_id && nextStatus !== "running") {
+          const recipientStatus = nextStatus === "unknown" ? "unknown" : nextStatus === "completed" ? "completed" : "cancelled";
           await checkDbWrite(supabase.from("money_sender_bulk_recipients")
-            .update({status:recipientStatus,updated_at:now}).eq("id",job.bulk_recipient_id).eq("user_id",uid));
-        }
-        if (job.bulk_batch_id) {
-          const batchStatus = isUnknown ? "unknown" : inFlight?.length ? "running" : "partial";
-          await checkDbWrite(supabase.from("money_sender_bulk_batches")
-            .update({status:batchStatus,updated_at:now}).eq("id",job.bulk_batch_id).eq("user_id",uid));
+            .update({status:recipientStatus,confirmed_amount:String(confirmed),updated_at:now}).eq("id",job.bulk_recipient_id).eq("user_id",uid));
+          if (nextStatus === "completed") {
+            const { data: remaining, error: remainingError } = await supabase.from("money_sender_bulk_recipients")
+              .select("id").eq("batch_id",job.bulk_batch_id).neq("status","completed");
+            if (remainingError) throw remainingError;
+            await checkDbWrite(supabase.from("money_sender_bulk_batches")
+              .update({status:remaining?.length ? "partial" : "completed",updated_at:now}).eq("id",job.bulk_batch_id).eq("user_id",uid));
+          } else {
+            await checkDbWrite(supabase.from("money_sender_bulk_batches")
+              .update({status:nextStatus==="unknown"?"unknown":"partial",updated_at:now}).eq("id",job.bulk_batch_id).eq("user_id",uid));
+          }
         }
       }
       const queuedRecipients:any[] = [];
