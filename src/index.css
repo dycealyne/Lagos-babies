@@ -2412,3 +2412,29 @@ body,.app-shell{background:var(--bg);color:#26352f}
 @media (prefers-reduced-motion: reduce) {
   .money-sender-page .ms-notice { animation: none; }
 }
+
+.money-sender-page .ms-auto-run {
+  display:grid;
+  gap:10px;
+  margin-top:12px;
+  padding:12px;
+  border:1px solid #d9e8e5;
+  border-radius:10px;
+  background:#f8fbfa;
+}
+.money-sender-page .ms-auto-run > div:first-child { display:grid; gap:5px; }
+.money-sender-page .ms-auto-run b { color:#285d62; font-size:12px; }
+.money-sender-page .ms-auto-run small { color:#748b8b; font-size:10px; line-height:1.5; }
+.money-sender-page .ms-auto-run-confirm { display:grid; gap:10px; }
+.money-sender-page .ms-auto-run-confirm label { display:grid; gap:6px; color:#587477; font-size:10px; font-weight:700; letter-spacing:.06em; }
+.money-sender-page .ms-auto-run-confirm input {
+  width:100%;
+  min-height:42px;
+  border:1px solid #cbdedb;
+  border-radius:8px;
+  padding:10px 12px;
+  background:#fff;
+  color:#183c3e;
+  font-size:14px;
+}
+.money-sender-page .ms-auto-run-confirm .primary-btn { width:100%; }
