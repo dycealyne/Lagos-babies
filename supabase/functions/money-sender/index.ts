@@ -728,8 +728,21 @@ Deno.serve(async req => {
           const nextStatus = isLast ? "completed" : cancelled ? "cancelled" : paused ? "paused" : "running";
           const { data: updatedJob, error: updateError } = await supabase.from("money_sender_transfer_jobs")
             .update({confirmed_amount:String(confirmed),status:nextStatus,updated_at:new Date().toISOString()})
-            .eq("id",jobId).eq("user_id",uid).select("*").single();
+            .eq("id",jobId).eq("user_id",uid).eq("status",currentJob.status).select("*").maybeSingle();
           if (updateError) throw updateError;
+          let finalJob = updatedJob;
+          if (!finalJob) {
+            // Pause/cancel may have changed the job after the status read above.
+            // Preserve that newer state while still recording the confirmed payment.
+            const { data: latestState, error: latestStateError } = await supabase.from("money_sender_transfer_jobs")
+              .select("*").eq("id",jobId).eq("user_id",uid).single();
+            if (latestStateError) throw latestStateError;
+            const { data: accountedJob, error: accountingError } = await supabase.from("money_sender_transfer_jobs")
+              .update({confirmed_amount:String(confirmed),updated_at:new Date().toISOString()})
+              .eq("id",jobId).eq("user_id",uid).select("*").single();
+            if (accountingError) throw accountingError;
+            finalJob = accountedJob || latestState;
+          }
           if (isLast && job.bulk_recipient_id && job.bulk_batch_id) {
             const { error: recipientError } = await supabase.from("money_sender_bulk_recipients")
               .update({status:"completed",confirmed_amount:String(confirmed),updated_at:new Date().toISOString()})
@@ -748,7 +761,7 @@ Deno.serve(async req => {
           const { data: updatedChunks, error: updatedChunksError } = await supabase.from("money_sender_transfer_chunks")
             .select("id,chunk_index,amount,status,attempted_at,completed_at").eq("job_id",jobId).order("chunk_index");
           if (updatedChunksError) throw updatedChunksError;
-          return json({job:updatedJob,chunks:updatedChunks || [],chunkSent:true,done:nextStatus!=="running"});
+          return json({job:finalJob,chunks:updatedChunks || [],chunkSent:true,done:finalJob.status!=="running"});
         }
         const finalStatus = res.status >= 500 ? "unknown" : "failed";
         const { error: failedChunkError } = await supabase.from("money_sender_transfer_chunks")
