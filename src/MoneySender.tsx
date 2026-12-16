@@ -103,6 +103,18 @@ export default function MoneySender() {
     setTransferChunks(snapshot.chunks || []);
     return snapshot;
   }
+  async function restoreTransferState() {
+    try {
+      const active = await callMoneySender({action:'active_transfer'});
+      setTransferJob(active.job || null);
+      setTransferChunks(active.chunks || []);
+    } catch { /* transfer state can be restored after refresh */ }
+    try {
+      const legacy = await callMoneySender({action:'legacy_pending_transfer'});
+      setLegacyPending(legacy.transfer || null);
+    } catch { /* legacy recovery can be loaded separately */ }
+    await loadBulkReceipts();
+  }
 
   async function runTransfer(id: string, pinValue: string): Promise<'completed'|'needs_2fa'|'stopped'> {
     let outcome: 'completed'|'needs_2fa'|'stopped' = 'stopped';
@@ -292,6 +304,7 @@ export default function MoneySender() {
         setConnected(true);
         try { const verification = await callMoneySender({ action:'email_verification_status' }); setEmailVerified(Boolean(verification.verified)); } catch { /* loaded on next refresh */ }
         await refreshBalance();
+        await restoreTransferState();
         showNotice('account', 'LagosLife account connected successfully.');
       }
       setNoticeError('account', false);
@@ -311,6 +324,7 @@ export default function MoneySender() {
         setEmailCodeSent(Boolean(verification.codePending));
       } catch { /* verification status can be restored after refresh */ }
       await refreshBalance();
+      await restoreTransferState();
       showNotice('account', 'LagosLife account connected successfully.'); setNoticeError('account', false);
     } catch (e: any) { showNotice('account', e.message || 'Verification failed.'); setNoticeError('account', true); }
     finally { setBusy(''); }
