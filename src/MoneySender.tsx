@@ -59,6 +59,7 @@ export default function MoneySender() {
   const [transferJob, setTransferJob] = useState<Result | null>(null);
   const [legacyPending, setLegacyPending] = useState<Result | null>(null);
   const [legacyCode, setLegacyCode] = useState('');
+  const [legacyPin, setLegacyPin] = useState('');
   const [transferChunks, setTransferChunks] = useState<Result[]>([]);
   const [transferRunning, setTransferRunning] = useState(false);
   const [emailVerified, setEmailVerified] = useState(false);
@@ -255,8 +256,8 @@ export default function MoneySender() {
     setBusy('legacy-recovery');
     try {
       await callMoneySender({action:'elevate_2fa',code:legacyCode});
-      const result = await callMoneySender({action:'send',recipientId:legacyPending.recipient_player_id,recipientUsername:legacyPending.recipient_username,amount:Number(legacyPending.amount)});
-      setLegacyPending(null); setLegacyCode('');
+      const result = await callMoneySender({action:'send',recipientId:legacyPending.recipient_player_id,recipientUsername:legacyPending.recipient_username,amount:Number(legacyPending.amount),pin:legacyPin});
+      setLegacyPending(null); setLegacyCode(''); setLegacyPin('');
       showNotice('progress', result.sent ? 'LagosLife confirmed the original pending transfer.' : 'LagosLife did not confirm the original transfer. Check its status before doing anything else.');
       setNoticeError('progress', !result.sent);
       const fresh = await callMoneySender({action:'legacy_pending_transfer'});
@@ -582,6 +583,7 @@ export default function MoneySender() {
               {renderNotice('progress')}
               <form className="ms-form" onSubmit={resumeLegacyTransfer}>
                 <label>6-DIGIT LAGOSLIFE VERIFICATION CODE<input value={legacyCode} onChange={e=>setLegacyCode(e.target.value.replace(/\D/g,'').slice(0,6))} inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="Enter LagosLife code" required/></label>
+                <label>TRANSACTION PIN (IF REQUIRED)<input type="password" inputMode="numeric" maxLength={4} value={legacyPin} onChange={e=>setLegacyPin(e.target.value.replace(/\D/g,'').slice(0,4))} placeholder="Enter your 4-digit PIN if LagosLife asks"/></label>
                 <button className="primary-btn" disabled={busy==='legacy-recovery' || legacyCode.length!==6}>{busy==='legacy-recovery'?'Verifying original transfer...':'Verify & resume original transfer'}</button>
               </form>
               <small className="ms-amount-help">Only continue if you requested this exact transfer. Never share the code with anyone.</small>
