@@ -282,10 +282,45 @@ Deno.serve(async req => {
       const { data: batches, error: batchesError } = await supabase.from("money_sender_bulk_batches").select("*").eq("user_id",uid).order("created_at",{ascending:false}).limit(25);
       if (batchesError) throw batchesError;
       const ids = (batches || []).map((b:any)=>b.id);
-      if (!ids.length) return json({batches:[]});
+      if (!ids.length) return json({batches:[],recipients:[]});
       const { data: recipients, error: recipientsError } = await supabase.from("money_sender_bulk_recipients").select("*").eq("user_id",uid).in("batch_id",ids).order("created_at");
       if (recipientsError) throw recipientsError;
-      return json({batches,recipients:recipients || []});
+
+      // Receipt rows are a presentation of durable transfer jobs. Reconcile stale
+      // statuses in this response only; never retry a payment or mutate its job here.
+      const jobIds = [...new Set((recipients || []).map((r:any)=>r.transfer_job_id).filter(Boolean))];
+      const jobsById = new Map<string,any>();
+      if (jobIds.length) {
+        const { data: jobs, error: jobsError } = await supabase.from("money_sender_transfer_jobs")
+          .select("id,status,confirmed_amount,bulk_batch_id,bulk_recipient_id").eq("user_id",uid).in("id",jobIds);
+        if (jobsError) throw jobsError;
+        for (const job of jobs || []) jobsById.set(job.id,job);
+      }
+      const reconciledRecipients = (recipients || []).map((recipient:any)=>{
+        const job = recipient.transfer_job_id ? jobsById.get(recipient.transfer_job_id) : null;
+        if (!job || !["completed","cancelled","failed","unknown"].includes(job.status)) return recipient;
+        return {...recipient,status:job.status,confirmed_amount:String(job.confirmed_amount || 0)};
+      });
+      const recipientsByBatch = new Map<string,any[]>();
+      for (const recipient of reconciledRecipients) {
+        const group = recipientsByBatch.get(recipient.batch_id) || [];
+        group.push(recipient);
+        recipientsByBatch.set(recipient.batch_id,group);
+      }
+      const reconciledBatches = (batches || []).map((batch:any)=>{
+        const rows = recipientsByBatch.get(batch.id) || [];
+        if (!rows.length) return batch;
+        const statuses = rows.map((r:any)=>r.status);
+        let status = batch.status;
+        if (statuses.every((s:string)=>s==="completed")) status = "completed";
+        else if (statuses.includes("unknown")) status = "unknown";
+        else if (statuses.some((s:string)=>s==="running")) status = "running";
+        else if (statuses.some((s:string)=>s==="paused")) status = "paused";
+        else if (statuses.some((s:string)=>s==="completed" || s==="failed" || s==="cancelled")) status = "partial";
+        else if (statuses.every((s:string)=>s==="queued")) status = "queued";
+        return {...batch,status};
+      });
+      return json({batches:reconciledBatches,recipients:reconciledRecipients});
     }
     if (action === "start_transfer") {
       const recipientId = String(input.recipientId || "");
