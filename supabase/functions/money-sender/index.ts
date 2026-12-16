@@ -514,10 +514,16 @@ Deno.serve(async req => {
             .update({status:batchStatus,updated_at:now}).eq("id",job.bulk_batch_id).eq("user_id",uid));
         }
       }
-      const { data: queuedRecipients, error: queuedError } = await supabase.from("money_sender_bulk_recipients")
-        .select("id,batch_id").eq("user_id",uid).eq("status","queued");
-      if (queuedError) throw queuedError;
-      if (queuedRecipients?.length) {
+      const queuedRecipients:any[] = [];
+      for (let offset=0;;offset+=1000) {
+        const { data: queuedPage, error: queuedError } = await supabase.from("money_sender_bulk_recipients")
+          .select("id,batch_id").eq("user_id",uid).eq("status","queued")
+          .order("created_at").range(offset,offset+999);
+        if (queuedError) throw queuedError;
+        queuedRecipients.push(...(queuedPage || []));
+        if (!queuedPage || queuedPage.length < 1000) break;
+      }
+      if (queuedRecipients.length) {
         const { error: cancelQueuedError } = await supabase.from("money_sender_bulk_recipients")
           .update({status:"cancelled",updated_at:now}).eq("user_id",uid).eq("status","queued");
         if (cancelQueuedError) throw cancelQueuedError;
@@ -535,7 +541,7 @@ Deno.serve(async req => {
         }
       }
       return json({
-        cancelledChunks,queuedRecipients:queuedRecipients?.length || 0,waitingForInFlight,unresolvedJobs,
+        cancelledChunks,queuedRecipients:queuedRecipients.length,waitingForInFlight,unresolvedJobs,
         message: waitingForInFlight || unresolvedJobs
           ? "All unsent pending chunks and queued bulk recipients were cancelled. Any provider request already in flight may finish, and uncertain results still need checking; completed chunks remain sent."
           : "Cancellation was requested for all pending chunks and queued bulk recipients. Any provider request already in flight may finish; completed chunks remain sent."
