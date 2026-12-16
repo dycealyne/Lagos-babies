@@ -92,6 +92,11 @@ function requireDeviceId(value: unknown): string {
     throw new Error("This browser device could not be identified. Refresh the page and try again.");
   return id;
 }
+function uncertainProviderStatus(status: number): boolean {
+  // Timeouts, conflicts, and server errors can occur after a payment was accepted.
+  // Treat them as unresolved rather than allowing a potentially duplicate retry.
+  return status >= 500 || [408,409,425].includes(status);
+}
 async function getSession(uid: string, deviceId: string) {
   const { data, error } = await supabase.from("money_sender_device_sessions").select("*").eq("user_id", uid).eq("device_id", deviceId).maybeSingle();
   if (error) throw error;
@@ -937,7 +942,7 @@ Deno.serve(async req => {
           if (updatedChunksError) throw updatedChunksError;
           return json({job:finalJob,chunks:updatedChunks || [],chunkSent:true,done:finalJob.status!=="running"});
         }
-        const finalStatus = res.status >= 500 ? "unknown" : "failed";
+        const finalStatus = uncertainProviderStatus(res.status) ? "unknown" : "failed";
         const { error: failedChunkError } = await supabase.from("money_sender_transfer_chunks")
           .update({status:finalStatus,provider_response:data,updated_at:new Date().toISOString()}).eq("id",next.id);
         if (failedChunkError) throw failedChunkError;
@@ -1048,7 +1053,7 @@ Deno.serve(async req => {
           await checkDbWrite(supabase.from("money_sender_transfers").update({status:"pending",provider_response:data,updated_at:new Date().toISOString()}).eq("id",tx.id));
           return json({sent:false,transferId:tx.id,retryIn:Math.max(31,retryIn),error:data.error || "LagosLife is rate limiting transfers. Wait before retrying."},429);
         }
-        const status = res.status === 200 && !data.error && data.success !== false ? "succeeded" : (res.status >= 500 ? "unknown" : "failed");
+        const status = res.status === 200 && !data.error && data.success !== false ? "succeeded" : (uncertainProviderStatus(res.status) ? "unknown" : "failed");
         await checkDbWrite(supabase.from("money_sender_transfers").update({status,provider_response:data,updated_at:new Date().toISOString()}).eq("id",tx.id));
         if (status === "succeeded") return json({sent:true,transferId:tx.id,amount,recipientUsername});
         return json({sent:false,transferId:tx.id,error:data.error || "LagosLife did not confirm this transfer.",status},res.status);
