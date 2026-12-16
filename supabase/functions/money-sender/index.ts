@@ -280,7 +280,10 @@ Deno.serve(async req => {
       if (batchError) throw batchError;
       const rows = resolved.map((p:any)=>({batch_id:batch.id,user_id:uid,recipient_username:p.username,recipient_player_id:p.playerId,amount:String(amount),status:"queued"}));
       const { data: recipients, error: recipientsError } = await supabase.from("money_sender_bulk_recipients").insert(rows).select("*");
-      if (recipientsError) { await supabase.from("money_sender_bulk_batches").delete().eq("id",batch.id); throw recipientsError; }
+      if (recipientsError) {
+        await checkDbWrite(supabase.from("money_sender_bulk_batches").delete().eq("id",batch.id).eq("user_id",uid));
+        throw recipientsError;
+      }
       return json({batch,recipients:recipients || []});
     }
 
@@ -353,9 +356,21 @@ Deno.serve(async req => {
       }).select("id,user_id,recipient_username,recipient_player_id,total_amount,chunk_count,confirmed_amount,status,cancel_requested,created_at,updated_at").single();
       if (createJobError) throw createJobError;
       if (input.bulkRecipientId && input.bulkBatchId) {
-        const { error: bulkLinkError } = await supabase.from("money_sender_bulk_recipients").update({status:"running",transfer_job_id:job.id,updated_at:new Date().toISOString()}).eq("id",input.bulkRecipientId).eq("batch_id",input.bulkBatchId).eq("user_id",uid);
-        if (bulkLinkError) throw bulkLinkError;
-        await checkDbWrite(supabase.from("money_sender_bulk_batches").update({status:"running",updated_at:new Date().toISOString()}).eq("id",input.bulkBatchId).eq("user_id",uid));
+        const { data: linkedRecipient, error: bulkLinkError } = await supabase.from("money_sender_bulk_recipients")
+          .update({status:"running",transfer_job_id:job.id,updated_at:new Date().toISOString()})
+          .eq("id",input.bulkRecipientId).eq("batch_id",input.bulkBatchId).eq("user_id",uid).select("id").maybeSingle();
+        if (bulkLinkError || !linkedRecipient) {
+          await checkDbWrite(supabase.from("money_sender_transfer_jobs").update({status:"failed",updated_at:new Date().toISOString()}).eq("id",job.id).eq("user_id",uid));
+          if (bulkLinkError) throw bulkLinkError;
+          return json({error:"This bulk recipient could not be linked safely. No payment was sent; refresh the receipts and try again."},409);
+        }
+        try {
+          await checkDbWrite(supabase.from("money_sender_bulk_batches").update({status:"running",updated_at:new Date().toISOString()}).eq("id",input.bulkBatchId).eq("user_id",uid));
+        } catch (batchUpdateError) {
+          await checkDbWrite(supabase.from("money_sender_bulk_recipients").update({status:"failed",updated_at:new Date().toISOString()}).eq("id",input.bulkRecipientId).eq("user_id",uid));
+          await checkDbWrite(supabase.from("money_sender_transfer_jobs").update({status:"failed",updated_at:new Date().toISOString()}).eq("id",job.id).eq("user_id",uid));
+          throw batchUpdateError;
+        }
       }
       const chunks = Array.from({length:chunkCount},(_,i)=>({
         job_id:job.id,user_id:uid,chunk_index:i+1,
