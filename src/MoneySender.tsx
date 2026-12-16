@@ -77,6 +77,9 @@ export default function MoneySender() {
   const [autoAmount, setAutoAmount] = useState('');
   const [autoSchedules, setAutoSchedules] = useState<Result[]>([]);
   const [autoScheduleRecipients, setAutoScheduleRecipients] = useState<Result[]>([]);
+  const [autoRuns, setAutoRuns] = useState<Result[]>([]);
+  const [autoRunRecipients, setAutoRunRecipients] = useState<Result[]>([]);
+  const [autoRunPin, setAutoRunPin] = useState('');
 
   const stopRunRef = useRef(false);
 
@@ -346,6 +349,8 @@ export default function MoneySender() {
       const result = await callMoneySender({action:'list_schedules'});
       setAutoSchedules(result.schedules || []);
       setAutoScheduleRecipients(result.recipients || []);
+      setAutoRuns(result.runs || []);
+      setAutoRunRecipients(result.runRecipients || []);
     } catch (e:any) {
       showNotice('auto',e.message || 'Could not load Auto-Sprayer schedules.');
       setNoticeError('auto',true);
@@ -395,6 +400,66 @@ export default function MoneySender() {
     } catch (err:any) {
       showNotice('auto',err.message || 'Could not cancel this schedule.');
       setNoticeError('auto',true);
+    } finally { setBusy(''); }
+  }
+
+  async function updateAutoSchedule(scheduleId:string,action:'activate_schedule'|'pause_schedule'|'resume_schedule'|'cancel_schedule') {
+    const messages:Record<string,string> = {
+      activate_schedule:'Activate this schedule? When a run becomes due, it will wait for your review. No money is sent automatically.',
+      pause_schedule:'Pause this Auto-Sprayer schedule? Future due runs will stop being queued.',
+      resume_schedule:'Resume this Auto-Sprayer schedule? Due runs will still require your manual confirmation.',
+      cancel_schedule:'Cancel this Auto-Sprayer schedule? Any unconfirmed run will be cancelled; completed payments remain in history.'
+    };
+    if(!window.confirm(messages[action])) return;
+    setBusy('auto-control');
+    try {
+      const result=await callMoneySender({action,scheduleId});
+      showNotice('auto',result.message||'Schedule updated.');
+      setNoticeError('auto',false);
+      await loadAutoSchedules();
+    } catch(err:any) {
+      showNotice('auto',err.message||'Could not update this schedule.');
+      setNoticeError('auto',true);
+    } finally { setBusy(''); }
+  }
+
+  async function startScheduledRun(run:Result) {
+    const schedule=autoSchedules.find(item=>item.id===run.schedule_id);
+    const recipients=autoRunRecipients.filter(item=>item.run_id===run.id && item.status==='pending');
+    if(!schedule || !recipients.length || run.status!=='queued') {
+      showNotice('auto','This scheduled run is not ready. Refresh the schedule list.');
+      setNoticeError('auto',true);
+      return;
+    }
+    const amount=Number(schedule.amount_each);
+    const total=amount*recipients.length;
+    if(!Number.isSafeInteger(amount)||amount<=0||!Number.isSafeInteger(total)) {
+      showNotice('auto','The scheduled amount is outside the safe calculation range.');
+      setNoticeError('auto',true);
+      return;
+    }
+    if(!window.confirm('Confirm this scheduled payment run? '+recipients.length+' recipients will each receive '+money(amount)+'. Total: '+money(total)+'. Payments will be sent one at a time and may require LagosLife verification or PIN.')) return;
+    setBusy('auto-run');
+    try {
+      const created=await callMoneySender({
+        action:'start_bulk_transfer',
+        scheduleRunId:run.id,
+        usernames:recipients.map(row=>row.recipient_username),
+        amountEach:amount
+      });
+      setBulkBatchOpen(true);
+      const completed=await continueBulkRecipients(created.batch.id,created.recipients,0,amount,autoRunPin);
+      setAutoRunPin('');
+      await loadAutoSchedules();
+      if(completed) {
+        showNotice('auto','Scheduled run completed. Check the receipt for confirmed payments.');
+        setNoticeError('auto',false);
+      }
+    } catch(err:any) {
+      setAutoRunPin('');
+      showNotice('auto',err.message||'Could not start this scheduled payment run. Check receipts before retrying.');
+      setNoticeError('auto',true);
+      await loadAutoSchedules();
     } finally { setBusy(''); }
   }
 
@@ -731,13 +796,33 @@ export default function MoneySender() {
             </div>
             <div className="ms-card ms-auto-list">
               <div className="ms-card-heading"><RefreshCw size={20}/><div><h2>Saved schedules</h2><p>{autoSchedules.length} saved schedule(s)</p></div></div>
+              <p className="ms-amount-help">Schedules create due runs automatically. For safety, each payment run waits for your review and confirmation; LagosLife PIN or security checks are never bypassed or stored.</p>
               {autoSchedules.length===0 ? <p className="ms-amount-help">Your saved Auto-Sprayer schedules will appear here.</p> : autoSchedules.map(schedule=>{
                 const rows=autoScheduleRecipients.filter(row=>row.schedule_id===schedule.id);
+                const runs=autoRuns.filter(run=>run.schedule_id===schedule.id);
                 const frequencyLabel=({once:'One-time',daily:'Daily',weekly:'Weekly',monthly:'Monthly'} as Record<string,string>)[schedule.frequency] || schedule.frequency;
                 return <div className="ms-auto-schedule" key={schedule.id}>
                   <div className="ms-auto-schedule-head"><div><b>{frequencyLabel} · {money(schedule.amount_each)} each</b><small>{new Date(schedule.start_at).toLocaleString('en-NG',{timeZone:'Africa/Lagos'})} WAT · {schedule.status}</small></div><b>{money(schedule.total_per_run)} / run</b></div>
                   <div className="ms-auto-schedule-users">{rows.map(row=>'@'+row.recipient_username).join(' · ')}</div>
-                  <div className="ms-auto-schedule-foot"><span>{rows.length} recipient(s) · Automatic execution off</span>{schedule.status==='draft' && <button type="button" className="ms-secondary-btn" onClick={()=>void cancelAutoSchedule(schedule.id)} disabled={!!busy}>{busy==='auto-cancel'?'Cancelling...':'Cancel draft'}</button>}</div>
+                  <div className="ms-auto-schedule-foot"><span>{rows.length} recipient(s) · Next: {schedule.next_run_at?new Date(schedule.next_run_at).toLocaleString('en-NG',{timeZone:'Africa/Lagos'})+' WAT':'not scheduled'}</span>
+                    {schedule.status==='draft' && <button type="button" className="ms-secondary-btn" onClick={()=>void updateAutoSchedule(schedule.id,'activate_schedule')} disabled={!!busy}>Activate</button>}
+                    {schedule.status==='active' && <button type="button" className="ms-secondary-btn" onClick={()=>void updateAutoSchedule(schedule.id,'pause_schedule')} disabled={!!busy}>Pause</button>}
+                    {['paused','needs_attention'].includes(schedule.status) && <button type="button" className="ms-secondary-btn" onClick={()=>void updateAutoSchedule(schedule.id,'resume_schedule')} disabled={!!busy}>Resume</button>}
+                    {!['completed','cancelled'].includes(schedule.status) && <button type="button" className="ms-secondary-btn" onClick={()=>void updateAutoSchedule(schedule.id,'cancel_schedule')} disabled={!!busy}>Cancel</button>}
+                  </div>
+                  {runs.map(run=>{
+                    const runRows=autoRunRecipients.filter(row=>row.run_id===run.id);
+                    const pending=runRows.filter(row=>row.status==='pending').length;
+                    return <div className="ms-auto-run" key={run.id}>
+                      <div><b>Run #{run.run_number} · {run.status}</b><small>{new Date(run.scheduled_for).toLocaleString('en-NG',{timeZone:'Africa/Lagos'})} WAT · {pending} recipient(s) awaiting confirmation</small></div>
+                      {run.status==='queued' && schedule.status==='active' && <div className="ms-auto-run-confirm">
+                        <label>TRANSACTION PIN (ONLY IF LAGOSLIFE REQUIRES IT)<input type="password" inputMode="numeric" maxLength={4} autoComplete="off" value={autoRunPin} onChange={e=>setAutoRunPin(e.target.value.replace(/\\D/g,'').slice(0,4))} placeholder="Leave blank if not required"/></label>
+                        <button type="button" className="primary-btn" onClick={()=>void startScheduledRun(run)} disabled={!!busy}>{busy==='auto-run'?'Starting confirmed run...':'Review & confirm payments'}</button>
+                      </div>}
+                      {run.status==='completed' && <small>All recipients in this run have confirmed receipts.</small>}
+                      {run.status==='unknown' && <small>Payment outcome needs manual review. Do not retry until LagosLife history is checked.</small>}
+                    </div>;
+                  })}
                 </div>;
               })}
             </div>
