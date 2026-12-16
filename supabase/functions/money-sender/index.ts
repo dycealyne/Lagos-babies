@@ -579,7 +579,7 @@ Deno.serve(async req => {
     if (action === "cancel_transfer") {
       const jobId = String(input.transferId || "");
       const { data: job, error } = await supabase.from("money_sender_transfer_jobs")
-        .select("id,status,cancel_requested").eq("id",jobId).eq("user_id",uid).maybeSingle();
+        .select("id,status,cancel_requested,chunk_count,bulk_batch_id,bulk_recipient_id").eq("id",jobId).eq("user_id",uid).maybeSingle();
       if (error) throw error;
       if (!job) return json({error:"Transfer record not found."},404);
       if (job.status === "completed" || job.status === "cancelled" || job.status === "failed")
@@ -591,19 +591,35 @@ Deno.serve(async req => {
       const { data: inFlight, error: inFlightError } = await supabase.from("money_sender_transfer_chunks")
         .select("id").eq("job_id",jobId).eq("status","processing").limit(1);
       if (inFlightError) throw inFlightError;
-      const nextStatus = job.status === "unknown" ? "unknown" : inFlight?.length ? "running" : "cancelled";
+      const { data: durableChunks, error: durableError } = await supabase.from("money_sender_transfer_chunks")
+        .select("status,amount").eq("job_id",jobId);
+      if (durableError) throw durableError;
+      const succeededChunks = (durableChunks || []).filter((chunk:any)=>chunk.status==="succeeded");
+      const confirmed = succeededChunks.reduce((sum:number,chunk:any)=>sum+Number(chunk.amount || 0),0);
+      const allSucceeded = (durableChunks || []).length === Number(job.chunk_count)
+        && succeededChunks.length === Number(job.chunk_count);
+      const nextStatus = job.status === "unknown" ? "unknown" : inFlight?.length ? "running" : allSucceeded ? "completed" : "cancelled";
       const { error: updateJobError } = await supabase.from("money_sender_transfer_jobs")
-        .update({cancel_requested:true,status:nextStatus,updated_at:now}).eq("id",jobId).eq("user_id",uid);
+        .update({cancel_requested:true,status:nextStatus,confirmed_amount:String(confirmed),updated_at:now}).eq("id",jobId).eq("user_id",uid);
       if (updateJobError) throw updateJobError;
       if (job.bulk_recipient_id && job.bulk_batch_id && nextStatus !== "running") {
-        const recipientStatus = nextStatus === "unknown" ? "unknown" : "cancelled";
-        const batchStatus = nextStatus === "unknown" ? "unknown" : "partial";
+        const recipientStatus = nextStatus === "unknown" ? "unknown" : nextStatus === "completed" ? "completed" : "cancelled";
         await checkDbWrite(supabase.from("money_sender_bulk_recipients")
-          .update({status:recipientStatus,updated_at:now}).eq("id",job.bulk_recipient_id).eq("user_id",uid));
-        await checkDbWrite(supabase.from("money_sender_bulk_batches")
-          .update({status:batchStatus,updated_at:now}).eq("id",job.bulk_batch_id).eq("user_id",uid));
+          .update({status:recipientStatus,confirmed_amount:String(confirmed),updated_at:now}).eq("id",job.bulk_recipient_id).eq("user_id",uid));
+        if (nextStatus === "completed") {
+          const { data: remaining, error: remainingError } = await supabase.from("money_sender_bulk_recipients")
+            .select("id").eq("batch_id",job.bulk_batch_id).neq("status","completed");
+          if (remainingError) throw remainingError;
+          if (!remaining?.length) {
+            await checkDbWrite(supabase.from("money_sender_bulk_batches")
+              .update({status:"completed",updated_at:now}).eq("id",job.bulk_batch_id).eq("user_id",uid));
+          }
+        } else {
+          await checkDbWrite(supabase.from("money_sender_bulk_batches")
+            .update({status:nextStatus==="unknown"?"unknown":"partial",updated_at:now}).eq("id",job.bulk_batch_id).eq("user_id",uid));
+        }
       }
-      return json({cancelRequested:true,status:nextStatus,message:"Cancellation requested. Any provider request already in flight will be allowed to finish; no later chunks will be sent. Completed chunks remain sent."});
+      return json({cancelRequested:true,status:nextStatus,confirmedAmount:String(confirmed),message:"Cancellation requested. Any provider request already in flight will be allowed to finish; no later chunks will be sent. Completed chunks remain sent."});
     }
 
     if (action === "process_transfer_chunk") {
