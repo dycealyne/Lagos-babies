@@ -341,6 +341,9 @@ Deno.serve(async req => {
       const amount = Number(input.amount);
       if (!/^[a-f0-9]{20}$/i.test(recipientId) || !recipientUsername || recipientUsername.length>40) return json({error:"Verify a valid LagosLife recipient before sending."},400);
       if (!Number.isSafeInteger(amount) || amount <= 0) return json({error:"Enter a valid positive whole-number amount."},400);
+      const { data: emailGate, error: emailGateError } = await supabase.from("money_sender_device_email_verifications").select("verified_at").eq("user_id",uid).eq("device_id",deviceId).maybeSingle();
+      if (emailGateError) throw emailGateError;
+      if (!emailGate?.verified_at) return json({error:"Verify your Lagos Babies email before your first Money Sender transfer.",requiresEmailVerification:true},403);
       // The browser is not trusted: re-resolve the recipient on the provider before
       // creating a durable job, so a forged player ID cannot redirect a payment.
       const recipientLookup = await provider("/api/players?q="+encodeURIComponent(recipientUsername),cookie);
@@ -350,9 +353,6 @@ Deno.serve(async req => {
       if (!verifiedMatch?.id || String(verifiedMatch.id).toLowerCase()!==recipientId.toLowerCase())
         return json({error:"The recipient details no longer match LagosLife. Verify the username again before sending."},409);
       recipientUsername = String(verifiedMatch.username);
-      const { data: emailGate, error: emailGateError } = await supabase.from("money_sender_device_email_verifications").select("verified_at").eq("user_id",uid).eq("device_id",deviceId).maybeSingle();
-      if (emailGateError) throw emailGateError;
-      if (!emailGate?.verified_at) return json({error:"Verify your Lagos Babies email before your first Money Sender transfer.",requiresEmailVerification:true},403);
 
       const hasBulkLink = Boolean(input.bulkBatchId || input.bulkRecipientId);
       if (hasBulkLink && (!input.bulkBatchId || !input.bulkRecipientId)) return json({error:"Both bulk batch and recipient references are required."},400);
