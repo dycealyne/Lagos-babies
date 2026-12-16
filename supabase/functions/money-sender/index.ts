@@ -685,9 +685,10 @@ Deno.serve(async req => {
           const confirmed = succeededChunks.reduce((sum:number,c:any)=>sum+Number(c.amount || 0),0);
           const allSucceeded = (finalChunks || []).length === Number(job.chunk_count)
             && succeededChunks.length === Number(job.chunk_count);
+          const hasFailedChunk = (finalChunks || []).some((chunk:any)=>chunk.status==="failed");
           await checkDbWrite(supabase.from("money_sender_transfer_chunks")
             .update({status:"cancelled",updated_at:new Date().toISOString()}).eq("job_id",jobId).eq("status","pending"));
-          const finalStatus = allSucceeded ? "completed" : "cancelled";
+          const finalStatus = allSucceeded ? "completed" : hasFailedChunk ? "failed" : "cancelled";
           const { data: refreshed, error: refreshError } = await supabase.from("money_sender_transfer_jobs")
             .update({status:finalStatus,confirmed_amount:String(confirmed),updated_at:new Date().toISOString()})
             .eq("id",jobId).eq("user_id",uid).select("*").single();
@@ -700,14 +701,12 @@ Deno.serve(async req => {
               const { data: remaining, error: remainingError } = await supabase.from("money_sender_bulk_recipients")
                 .select("id").eq("batch_id",refreshed.bulk_batch_id).neq("status","completed");
               if (remainingError) throw remainingError;
-              if (!remaining?.length) {
-                await checkDbWrite(supabase.from("money_sender_bulk_batches")
-                  .update({status:"completed",updated_at:new Date().toISOString()})
-                  .eq("id",refreshed.bulk_batch_id).eq("user_id",uid));
-              }
+              await checkDbWrite(supabase.from("money_sender_bulk_batches")
+                .update({status:remaining?.length ? "partial" : "completed",updated_at:new Date().toISOString()})
+                .eq("id",refreshed.bulk_batch_id).eq("user_id",uid));
             } else {
               await checkDbWrite(supabase.from("money_sender_bulk_batches")
-                .update({status:"partial",updated_at:new Date().toISOString()})
+                .update({status:finalStatus==="unknown"?"unknown":"partial",updated_at:new Date().toISOString()})
                 .eq("id",refreshed.bulk_batch_id).eq("user_id",uid));
             }
           }
