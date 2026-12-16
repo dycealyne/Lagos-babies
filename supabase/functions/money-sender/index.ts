@@ -412,7 +412,10 @@ Deno.serve(async req => {
         user_id:uid,recipient_username:recipientUsername,recipient_player_id:recipientId,
         total_amount:String(amount),chunk_count:chunkCount,status:"running",bulk_batch_id:input.bulkBatchId || null,bulk_recipient_id:input.bulkRecipientId || null
       }).select("id,user_id,recipient_username,recipient_player_id,total_amount,chunk_count,confirmed_amount,status,cancel_requested,created_at,updated_at").single();
-      if (createJobError) throw createJobError;
+      if (createJobError) {
+        if (createJobError.code === "23505") return json({error:"Another transfer has just started for this LagosLife account. Refresh the transfer status before trying again."},409);
+        throw createJobError;
+      }
       if (input.bulkRecipientId && input.bulkBatchId) {
         const { data: linkedRecipient, error: bulkLinkError } = await supabase.from("money_sender_bulk_recipients")
           .update({status:"running",transfer_job_id:job.id,updated_at:new Date().toISOString()})
@@ -438,6 +441,12 @@ Deno.serve(async req => {
       const { error: chunksError } = await supabase.from("money_sender_transfer_chunks").insert(chunks);
       if (chunksError) {
         await checkDbWrite(supabase.from("money_sender_transfer_jobs").update({status:"failed",updated_at:new Date().toISOString()}).eq("id",job.id));
+        if (job.bulk_recipient_id && job.bulk_batch_id) {
+          await checkDbWrite(supabase.from("money_sender_bulk_recipients")
+            .update({status:"failed",updated_at:new Date().toISOString()}).eq("id",job.bulk_recipient_id).eq("user_id",uid));
+          await checkDbWrite(supabase.from("money_sender_bulk_batches")
+            .update({status:"partial",updated_at:new Date().toISOString()}).eq("id",job.bulk_batch_id).eq("user_id",uid));
+        }
         throw chunksError;
       }
       return json({job,chunkCount,chunkAmountLimit:MAX_CHUNK});
