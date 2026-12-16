@@ -71,13 +71,6 @@ export default function MoneySender() {
     return () => window.clearTimeout(timer);
   }, [cooldownSeconds]);
 
-  useEffect(() => {
-    if (cooldownSeconds === 0 && notices.progress?.message.startsWith('Please wait ')) setNoticeError('progress', false);
-
-
-    }
-
-
   async function refreshBalance() {
     setBusy('balance');
     try {
@@ -233,7 +226,7 @@ export default function MoneySender() {
       const result = await callMoneySender({action:'send',recipientId:legacyPending.recipient_player_id,recipientUsername:legacyPending.recipient_username,amount:Number(legacyPending.amount)});
       setLegacyPending(null); setLegacyCode('');
       showNotice('progress', result.sent ? 'LagosLife confirmed the original pending transfer.' : 'LagosLife did not confirm the original transfer. Check its status before doing anything else.');
-      setNoticeError(!result.sent);
+      setNoticeError('progress', !result.sent);
       const fresh = await callMoneySender({action:'legacy_pending_transfer'});
       setLegacyPending(fresh.transfer || null);
       if (result.sent) await refreshBalance();
