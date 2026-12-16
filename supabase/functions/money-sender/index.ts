@@ -254,6 +254,7 @@ Deno.serve(async req => {
       if (!usernames.length || usernames.length>100) return json({error:"Enter between 1 and 100 recipient usernames."},400);
       if (new Set(usernames.map((x:string)=>x.toLowerCase())).size!==usernames.length) return json({error:"Remove duplicate usernames before continuing."},400);
       if (!Number.isSafeInteger(amount) || amount<=0) return json({error:"Enter a valid positive whole-number amount per recipient."},400);
+      if (!Number.isSafeInteger(amount * usernames.length)) return json({error:"The combined bulk total is too large to calculate safely. Reduce the amount or recipient count."},400);
       const { data: emailGate, error: emailGateError } = await supabase.from("money_sender_device_email_verifications").select("verified_at").eq("user_id",uid).eq("device_id",deviceId).maybeSingle();
       if (emailGateError) throw emailGateError;
       if (!emailGate?.verified_at) return json({error:"Verify your Lagos Babies email before your first Money Sender transfer.",requiresEmailVerification:true},403);
