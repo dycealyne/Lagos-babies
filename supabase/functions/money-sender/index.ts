@@ -365,7 +365,7 @@ Deno.serve(async req => {
       if (legacyError) throw legacyError;
       if (legacy?.length) return json({error:"A previous transfer needs to be resolved before starting another.",transferId:legacy[0].id,status:legacy[0].status},409);
 
-      const useChunks = amount >= 1_000_000_000_000;
+      const useChunks = amount > MAX_CHUNK;
       const chunkCount = useChunks ? Math.ceil(amount / MAX_CHUNK) : 1;
       const { data: job, error: createJobError } = await supabase.from("money_sender_transfer_jobs").insert({
         user_id:uid,recipient_username:recipientUsername,recipient_player_id:recipientId,
