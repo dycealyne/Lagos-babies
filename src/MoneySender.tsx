@@ -312,8 +312,15 @@ export default function MoneySender() {
     setBusy('email-send');
     try {
       const result = await callMoneySender({ action:'send_first_transfer_email_code' });
-      setEmailCodeSent(Boolean(result.sent));
-      showNotice('email', result.message || 'A verification code has been sent to your confirmed account email.');
+      if (result.verified) {
+        setEmailVerified(true);
+        setEmailCodeSent(false);
+        setEmailCode('');
+        showNotice('email', 'This browser device is already email-verified. You can now make Money Sender transfers.');
+      } else {
+        setEmailCodeSent(Boolean(result.sent));
+        showNotice('email', result.message || 'A verification code has been sent to your confirmed account email.');
+      }
       setNoticeError('email', false);
     } catch (e:any) { showNotice('email', e.message || 'Could not send the email code.'); setNoticeError('email', true); }
     finally { setBusy(''); }
