@@ -1077,6 +1077,121 @@ Deno.serve(async req => {
       }
     }
 
+    if (action === "create_schedule") {
+      const emailGateResult = await supabase.from("money_sender_device_email_verifications")
+        .select("verified_at").eq("user_id",uid).eq("device_id",deviceId).maybeSingle();
+      if (emailGateResult.error) throw emailGateResult.error;
+      if (!emailGateResult.data?.verified_at)
+        return json({error:"Verify your Lagos Babies email on this device before creating an Auto-Sprayer schedule.",requiresEmailVerification:true},403);
+
+      const cookie = await cookieFor(uid,deviceId);
+      if (!cookie) return json({error:"Connect your LagosLife account on this device before creating a schedule."},401);
+      const providerSession = await provider("/api/auth/me",cookie);
+      const providerMe = await readJson(providerSession);
+      if (!providerSession.ok || !providerMe.user)
+        return json({error:"Your LagosLife session has expired. Reconnect before saving this schedule."},401);
+
+      const frequency = String(input.frequency || "");
+      if (!["once","daily","weekly","monthly"].includes(frequency))
+        return json({error:"Choose one-time, daily, weekly or monthly scheduling."},400);
+      const amount = Number(input.amountEach);
+      if (!Number.isSafeInteger(amount) || amount <= 0)
+        return json({error:"Enter a valid positive whole-number amount per recipient."},400);
+      const usernames = Array.isArray(input.usernames)
+        ? input.usernames.map((x:any)=>String(x).trim().replace(/^@/,"")).filter(Boolean)
+        : [];
+      if (!usernames.length || usernames.length > 100)
+        return json({error:"Enter between 1 and 100 recipient usernames."},400);
+      if (usernames.some((name:string)=>name.length > 40))
+        return json({error:"Each username must be 40 characters or fewer."},400);
+      if (new Set(usernames.map((x:string)=>x.toLowerCase())).size !== usernames.length)
+        return json({error:"Remove duplicate usernames before saving the schedule."},400);
+      const chunksPerRecipient = Math.ceil(amount / MAX_CHUNK);
+      if (!Number.isSafeInteger(amount * usernames.length) || chunksPerRecipient > MAX_CHUNKS_PER_TRANSFER
+          || chunksPerRecipient * usernames.length > MAX_CHUNKS_PER_BULK_BATCH)
+        return json({error:"This schedule exceeds the safe per-run payment limit. Reduce the amount or recipient count."},400);
+
+      const startAt = new Date(String(input.startAt || ""));
+      if (!Number.isFinite(startAt.getTime()) || startAt.getTime() <= Date.now())
+        return json({error:"Choose a future start date and time in Nigeria time (WAT)."},400);
+      if (startAt.getTime() > Date.now() + 2*365*24*60*60*1000)
+        return json({error:"Schedules can start no more than two years ahead."},400);
+      const scheduleTime = String(input.scheduleTime || "");
+      if (!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(scheduleTime))
+        return json({error:"Choose a valid schedule time."},400);
+      const watTime = new Intl.DateTimeFormat("en-GB",{timeZone:"Africa/Lagos",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(startAt);
+      if (watTime !== scheduleTime)
+        return json({error:"The start date and time must match the selected Nigeria time (WAT)."},400);
+
+      const dayParts = new Intl.DateTimeFormat("en-US",{timeZone:"Africa/Lagos",weekday:"short",day:"2-digit"}).formatToParts(startAt);
+      const weekdayName = dayParts.find((p:any)=>p.type==="weekday")?.value;
+      const dayOfMonth = Number(dayParts.find((p:any)=>p.type==="day")?.value);
+      const weekdays:Record<string,number> = {Sun:0,Mon:1,Tue:2,Wed:3,Thu:4,Fri:5,Sat:6};
+      const dayOfWeek = frequency === "weekly" ? Number(input.dayOfWeek) : null;
+      const monthlyDay = frequency === "monthly" ? Number(input.dayOfMonth) : null;
+      if (frequency === "weekly" && (!Number.isInteger(dayOfWeek) || dayOfWeek < 0 || dayOfWeek > 6 || dayOfWeek !== weekdays[weekdayName]))
+        return json({error:"The first scheduled date must fall on the selected weekday."},400);
+      if (frequency === "monthly" && (!Number.isInteger(monthlyDay) || monthlyDay < 1 || monthlyDay > 28 || monthlyDay !== dayOfMonth))
+        return json({error:"Choose a monthly day from 1 to 28 and make the first date match it."},400);
+      const endAt = input.endAt ? new Date(String(input.endAt)) : null;
+      if (endAt && (!Number.isFinite(endAt.getTime()) || endAt.getTime() < startAt.getTime()))
+        return json({error:"The end date cannot be earlier than the first scheduled run."},400);
+
+      const resolved:any[] = [];
+      for (const username of usernames) {
+        const lookup = await provider("/api/players?q="+encodeURIComponent(username),cookie);
+        const payload = await readJson(lookup);
+        if (!lookup.ok) return json({error:payload.error || "Could not verify @"+username+" with LagosLife. No schedule was saved."},lookup.status);
+        const match = (payload.players || []).find((p:any)=>String(p.username||"").toLowerCase()===username.toLowerCase());
+        if (!match?.id) return json({error:"LagosLife player @"+username+" was not found. No schedule was saved."},404);
+        resolved.push({user_id:uid,recipient_username:String(match.username),recipient_player_id:String(match.id),amount:String(amount),sort_order:resolved.length+1});
+      }
+
+      const {data:schedule,error:scheduleError} = await supabase.from("money_sender_schedules").insert({
+        user_id:uid,device_id:deviceId,frequency,timezone:"Africa/Lagos",schedule_time:scheduleTime+":00",
+        day_of_week:dayOfWeek,day_of_month:monthlyDay,start_at:startAt.toISOString(),
+        end_at:endAt ? endAt.toISOString() : null,next_run_at:startAt.toISOString(),
+        amount_each:String(amount),total_per_run:String(amount*resolved.length),recipient_count:resolved.length,
+        status:"draft",enabled:false,execution_mode:"manual_hold"
+      }).select("*").single();
+      if (scheduleError) throw scheduleError;
+      const recipientRows = resolved.map((row:any)=>({...row,schedule_id:schedule.id}));
+      const {data:recipients,error:recipientError} = await supabase.from("money_sender_schedule_recipients").insert(recipientRows).select("*");
+      if (recipientError) {
+        await checkDbWrite(supabase.from("money_sender_schedules").delete().eq("id",schedule.id).eq("user_id",uid));
+        throw recipientError;
+      }
+      return json({schedule,recipients:recipients || [],automaticExecutionEnabled:false,
+        message:"Schedule saved as a draft. Automatic execution is not enabled yet; no payments will be sent by this schedule."});
+    }
+
+    if (action === "list_schedules") {
+      const {data:schedules,error:schedulesError} = await supabase.from("money_sender_schedules")
+        .select("*").eq("user_id",uid).order("created_at",{ascending:false}).limit(25);
+      if (schedulesError) throw schedulesError;
+      const ids = (schedules || []).map((s:any)=>s.id);
+      if (!ids.length) return json({schedules:[],recipients:[],automaticExecutionEnabled:false});
+      const {data:recipients,error:recipientsError} = await supabase.from("money_sender_schedule_recipients")
+        .select("*").eq("user_id",uid).in("schedule_id",ids).order("sort_order");
+      if (recipientsError) throw recipientsError;
+      return json({schedules,recipients:recipients || [],automaticExecutionEnabled:false});
+    }
+
+    if (action === "cancel_schedule") {
+      const scheduleId = String(input.scheduleId || "");
+      const {data:schedule,error:scheduleError} = await supabase.from("money_sender_schedules")
+        .select("id,status,enabled").eq("id",scheduleId).eq("user_id",uid).maybeSingle();
+      if (scheduleError) throw scheduleError;
+      if (!schedule) return json({error:"Auto-Sprayer schedule not found."},404);
+      if (schedule.enabled || !["draft","paused"].includes(schedule.status))
+        return json({error:"Only a saved draft or paused schedule can be cancelled here. Active execution requires a dedicated safe cancellation flow."},409);
+      const {data:updated,error:updateError} = await supabase.from("money_sender_schedules")
+        .update({status:"cancelled",updated_at:new Date().toISOString()})
+        .eq("id",scheduleId).eq("user_id",uid).eq("enabled",false).select("*").single();
+      if (updateError) throw updateError;
+      return json({schedule:updated,message:"Schedule cancelled. No payments were sent."});
+    }
+
     return json({error:"Unsupported Money Sender action."},400);
   } catch (e) {
     return json({error:e instanceof Error ? e.message : "Unexpected server error."},500);
