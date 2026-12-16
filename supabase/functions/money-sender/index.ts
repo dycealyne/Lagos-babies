@@ -1149,12 +1149,36 @@ Deno.serve(async req => {
       const runRecipientPages=await Promise.all(runIds.map(runId=>supabase.from("money_sender_schedule_run_recipients").select("*").eq("user_id",uid).eq("run_id",runId).order("sort_order")));
       const runRecipients:any[]=[];
       for(const page of runRecipientPages){if(page.error) throw page.error; runRecipients.push(...(page.data||[]));}
+      const bulkRecipientIds=runRecipients.map((row:any)=>row.bulk_recipient_id).filter(Boolean);
+      if(bulkRecipientIds.length){
+        const {data:bulkRows,error:bulkRowsError}=await supabase.from("money_sender_bulk_recipients").select("id,status,confirmed_amount").eq("user_id",uid).in("id",bulkRecipientIds);
+        if(bulkRowsError) throw bulkRowsError;
+        for(const row of runRecipients){
+          const bulkRow=(bulkRows||[]).find((item:any)=>item.id===row.bulk_recipient_id);
+          if(!bulkRow) continue;
+          const mapped=bulkRow.status==="completed"?"succeeded":(["queued","processing","failed","unknown","cancelled"].includes(bulkRow.status)?bulkRow.status:row.status);
+          row.status=mapped;
+          await checkDbWrite(supabase.from("money_sender_schedule_run_recipients").update({status:mapped,updated_at:new Date().toISOString()}).eq("id",row.id).eq("user_id",uid));
+        }
+      }
       for(const run of runs||[]){
         if(!run.bulk_batch_id) continue;
         const {data:batch,error:batchError}=await supabase.from("money_sender_bulk_batches").select("status").eq("id",run.bulk_batch_id).eq("user_id",uid).maybeSingle();
         if(batchError) throw batchError;
-        if(batch?.status==="completed") { run.status="completed"; await checkDbWrite(supabase.from("money_sender_schedule_runs").update({status:"completed",confirmed_total:run.planned_total,completed_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",run.id).eq("user_id",uid)); }
-        else if(batch?.status==="unknown") { run.status="unknown"; await checkDbWrite(supabase.from("money_sender_schedule_runs").update({status:"unknown",last_error:"A payment outcome needs manual review.",updated_at:new Date().toISOString()}).eq("id",run.id).eq("user_id",uid)); }
+        if(batch?.status==="completed") {
+          run.status="completed";
+          const confirmed=runRecipients.filter((row:any)=>row.run_id===run.id && row.status==="succeeded").reduce((sum:number,row:any)=>sum+Number(row.amount||0),0);
+          run.confirmed_total=String(confirmed);
+          await checkDbWrite(supabase.from("money_sender_schedule_runs").update({status:"completed",confirmed_total:String(confirmed),completed_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",run.id).eq("user_id",uid));
+          const parent=(schedules||[]).find((item:any)=>item.id===run.schedule_id);
+          if(parent && !parent.next_run_at){
+            parent.status="completed"; parent.enabled=false;
+            await checkDbWrite(supabase.from("money_sender_schedules").update({status:"completed",enabled:false,last_run_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",parent.id).eq("user_id",uid));
+          }
+        } else if(batch?.status==="unknown") {
+          run.status="unknown";
+          await checkDbWrite(supabase.from("money_sender_schedule_runs").update({status:"unknown",last_error:"A payment outcome needs manual review.",updated_at:new Date().toISOString()}).eq("id",run.id).eq("user_id",uid));
+        }
       }
       return json({schedules,recipients,runs,runRecipients,automaticExecutionEnabled:false,manualConfirmationRequired:true});
     }
@@ -1212,8 +1236,8 @@ Deno.serve(async req => {
       if(activeRunsError) throw activeRunsError;
       if(activeRuns?.length) return json({error:"Resolve or review the current payment run before cancelling this schedule."},409);
       const {data:updated,error:updateError} = await supabase.from("money_sender_schedules")
-        .update({status:"cancelled",updated_at:new Date().toISOString()})
-        .eq("id",scheduleId).eq("user_id",uid).eq("enabled",false).select("*").single();
+        .update({status:"cancelled",enabled:false,updated_at:new Date().toISOString()})
+        .eq("id",scheduleId).eq("user_id",uid).select("*").single();
       if (updateError) throw updateError;
       await checkDbWrite(supabase.from("money_sender_schedule_runs").update({status:"cancelled",updated_at:new Date().toISOString()}).eq("schedule_id",scheduleId).eq("user_id",uid).eq("status","queued"));
       return json({schedule:updated,message:"Schedule cancelled. Any unconfirmed due run was cancelled; completed payments remain in the receipt history."});
