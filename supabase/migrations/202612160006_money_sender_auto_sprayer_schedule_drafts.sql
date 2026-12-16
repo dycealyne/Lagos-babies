@@ -45,8 +45,9 @@ create table if not exists public.money_sender_schedule_recipients (
 
 create table if not exists public.money_sender_schedule_runs (
   id uuid primary key default gen_random_uuid(),
-  schedule_id uuid not null references public.money_sender_schedules(id) on delete cascade,
+  schedule_id uuid not null,
   user_id uuid not null references auth.users(id) on delete cascade,
+  foreign key (schedule_id, user_id) references public.money_sender_schedules(id, user_id) on delete cascade,
   run_number bigint not null check (run_number > 0),
   scheduled_for timestamptz not null,
   idempotency_key uuid not null default gen_random_uuid(),
