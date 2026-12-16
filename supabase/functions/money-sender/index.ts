@@ -288,14 +288,11 @@ Deno.serve(async req => {
 
       // Receipt rows are a presentation of durable transfer jobs. Reconcile stale
       // statuses in this response only; never retry a payment or mutate its job here.
-      const jobIds = [...new Set((recipients || []).map((r:any)=>r.transfer_job_id).filter(Boolean))];
       const jobsById = new Map<string,any>();
-      if (jobIds.length) {
-        const { data: jobs, error: jobsError } = await supabase.from("money_sender_transfer_jobs")
-          .select("id,status,confirmed_amount,bulk_batch_id,bulk_recipient_id").eq("user_id",uid).in("id",jobIds);
-        if (jobsError) throw jobsError;
-        for (const job of jobs || []) jobsById.set(job.id,job);
-      }
+      const { data: jobs, error: jobsError } = await supabase.from("money_sender_transfer_jobs")
+        .select("id,status,confirmed_amount,bulk_batch_id,bulk_recipient_id").eq("user_id",uid).in("bulk_batch_id",ids);
+      if (jobsError) throw jobsError;
+      for (const job of jobs || []) jobsById.set(job.id,job);
       const reconciledRecipients = (recipients || []).map((recipient:any)=>{
         const job = recipient.transfer_job_id ? jobsById.get(recipient.transfer_job_id) : null;
         if (!job || !["completed","cancelled","failed","unknown"].includes(job.status)) return recipient;
