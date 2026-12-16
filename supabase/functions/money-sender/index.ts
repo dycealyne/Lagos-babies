@@ -723,7 +723,7 @@ Deno.serve(async req => {
               .update({status:"cancelled",updated_at:new Date().toISOString()}).eq("job_id",jobId).eq("status","pending");
             if (cancelPendingError) throw cancelPendingError;
           }
-          const nextStatus = cancelled ? "cancelled" : isLast ? "completed" : paused ? "paused" : "running";
+          const nextStatus = isLast ? "completed" : cancelled ? "cancelled" : paused ? "paused" : "running";
           const { data: updatedJob, error: updateError } = await supabase.from("money_sender_transfer_jobs")
             .update({confirmed_amount:String(confirmed),status:nextStatus,updated_at:new Date().toISOString()})
             .eq("id",jobId).eq("user_id",uid).select("*").single();
