@@ -617,7 +617,7 @@ export default function MoneySender() {
                   {transferJob.status==='running' && (
                     <>
                       <button type="button" className="ms-secondary-btn" onClick={pauseTransfer} disabled={!!busy}>{busy==='pause-transfer'?'Pausing...':'Pause transfer'}</button>
-                      {!transferRunning && <button type="button" className="primary-btn" onClick={resumeTransfer} disabled={!!busy}>Resume transfer</button>}
+                      {!transferRunning && <button type="button" className="primary-btn" onClick={resumeTransfer} disabled={!!busy}>{transferJob.cancel_requested?'Finish cancellation':'Resume transfer'}</button>}
                       <button type="button" className="ms-secondary-btn" onClick={cancelTransfer} disabled={!!busy || transferJob.cancel_requested}>{busy==='cancel-transfer'?'Cancelling...':'Cancel remaining chunks'}</button>
                     </>
                   )}
