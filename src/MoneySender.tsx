@@ -3,8 +3,17 @@ import { supabase } from './supabase-client';
 import { ArrowUpRight, CheckCircle2, CircleAlert, LockKeyhole, RefreshCw, WalletCards } from 'lucide-react';
 
 type Result = Record<string, any>;
+const MONEY_SENDER_DEVICE_KEY = 'lagos-babies-money-sender-device-v1';
+function moneySenderDeviceId(): string {
+  let id = localStorage.getItem(MONEY_SENDER_DEVICE_KEY);
+  if (!id) {
+    id = crypto.randomUUID();
+    localStorage.setItem(MONEY_SENDER_DEVICE_KEY, id);
+  }
+  return id;
+}
 async function callMoneySender(body: Result): Promise<Result> {
-  const { data, error } = await supabase.functions.invoke('money-sender', { body });
+  const { data, error } = await supabase.functions.invoke('money-sender', { body: { ...body, deviceId: moneySenderDeviceId() } });
   if (error) {
     let payload: Result = {};
     try {
