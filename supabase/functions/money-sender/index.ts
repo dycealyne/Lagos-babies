@@ -3,6 +3,8 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 
 const BASE = "https://lagoslife.app";
 const MAX_CHUNK = 100_000_000_000;
+const MAX_CHUNKS_PER_TRANSFER = 1_000;
+const MAX_CHUNKS_PER_BULK_BATCH = 1_000;
 const COOLDOWN_MS = 30_500;
 const cors = {
   "Access-Control-Allow-Origin": Deno.env.get("APP_ORIGIN") || "https://www.lagos-babies.com.ng",
@@ -267,6 +269,9 @@ Deno.serve(async req => {
       if (new Set(usernames.map((x:string)=>x.toLowerCase())).size!==usernames.length) return json({error:"Remove duplicate usernames before continuing."},400);
       if (!Number.isSafeInteger(amount) || amount<=0) return json({error:"Enter a valid positive whole-number amount per recipient."},400);
       if (!Number.isSafeInteger(amount * usernames.length)) return json({error:"The combined bulk total is too large to calculate safely. Reduce the amount or recipient count."},400);
+      const chunksPerRecipient = Math.ceil(amount / MAX_CHUNK);
+      if (chunksPerRecipient > MAX_CHUNKS_PER_TRANSFER || chunksPerRecipient * usernames.length > MAX_CHUNKS_PER_BULK_BATCH)
+        return json({error:"This bulk batch would require too many payment requests. Reduce the amount per recipient or the number of recipients; a batch can contain at most 1,000 payment chunks."},400);
       const { data: emailGate, error: emailGateError } = await supabase.from("money_sender_device_email_verifications").select("verified_at").eq("user_id",uid).eq("device_id",deviceId).maybeSingle();
       if (emailGateError) throw emailGateError;
       if (!emailGate?.verified_at) return json({error:"Verify your Lagos Babies email before your first Money Sender transfer.",requiresEmailVerification:true},403);
@@ -398,6 +403,8 @@ Deno.serve(async req => {
 
       const useChunks = amount > MAX_CHUNK;
       const chunkCount = useChunks ? Math.ceil(amount / MAX_CHUNK) : 1;
+      if (chunkCount > MAX_CHUNKS_PER_TRANSFER)
+        return json({error:"This transfer would require too many payment requests. The maximum is 1,000 chunks of up to ₦100B each."},400);
       const { data: job, error: createJobError } = await supabase.from("money_sender_transfer_jobs").insert({
         user_id:uid,recipient_username:recipientUsername,recipient_player_id:recipientId,
         total_amount:String(amount),chunk_count:chunkCount,status:"running",bulk_batch_id:input.bulkBatchId || null,bulk_recipient_id:input.bulkRecipientId || null
