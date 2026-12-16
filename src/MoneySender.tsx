@@ -227,6 +227,7 @@ export default function MoneySender() {
       setNoticeError('progress', false);
       setBusy('');
       await runTransfer(transferJob.id,pin);
+      await loadBulkReceipts();
     } catch (e:any) {
       showNotice('progress', e.message || 'Could not resume this transfer.');
       setNoticeError('progress', true);
