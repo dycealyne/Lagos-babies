@@ -200,7 +200,7 @@ Deno.serve(async req => {
       if (!res.ok) return json({error:data.error || "Could not load LagosLife account."},res.status);
       if (action === "me") return json({user:data.user});
       const game = data?.game ?? data?.data?.game ?? data?.save?.game ?? {};
-      return json({walletBalance:game.money ?? null,bankSavings:game.bank?.saved ?? null,ledger:game.ledger ?? []});
+      return json({walletBalance:game.money ?? null,bankSavings:game.bank?.saved ?? null});
     }
 
     if (action === "lookup") {
