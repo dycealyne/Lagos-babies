@@ -127,7 +127,7 @@ Deno.serve(async req => {
       if (!username || !password || password.length > 512) return json({error:"Enter your LagosLife username and password."},400);
       const res = await fetch(BASE + "/api/auth/login", {
         method:"POST", headers:{accept:"*/*","content-type":"application/json",origin:BASE,referer:BASE+"/","user-agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36"},
-        body:JSON.stringify({username,password}), redirect:"manual",
+        body:JSON.stringify({username,password}), redirect:"manual", signal:AbortSignal.timeout(90_000),
       });
       const data = await readJson(res);
       const cookie = mergeCookies("", cleanCookieParts(res.headers));
@@ -218,10 +218,6 @@ Deno.serve(async req => {
     if (action === "send_first_transfer_email_code") {
       const { data: authData, error: authError } = await supabase.auth.admin.getUserById(uid);
       if (authError || !authData?.user?.email || !authData.user.email_confirmed_at) return json({error:"Please confirm your Lagos Babies email address first."},400);
-      const { data: existing, error: existingError } = await supabase.from("money_sender_device_email_verifications").select("verified_at,last_sent_at").eq("user_id",uid).eq("device_id",deviceId).maybeSingle();
-      if (existingError) throw existingError;
-      if (existing?.verified_at) return json({verified:true});
-      if (existing?.last_sent_at && Date.now()-new Date(existing.last_sent_at).getTime()<60000) return json({error:"Please wait 60 seconds before requesting another code."},429);
       const apiKey = Deno.env.get("RESEND_API_KEY");
       if (!apiKey) return json({error:"Email verification is not configured yet. Please contact the site administrator."},503);
       await key(); // Validate the configured 32-byte secret before issuing a code.
@@ -229,10 +225,16 @@ Deno.serve(async req => {
       const secret = Deno.env.get("MONEY_SENDER_ENCRYPTION_KEY")!;
       const hashBytes = await crypto.subtle.digest("SHA-256",new TextEncoder().encode(secret+uid+deviceId+codeValue));
       const codeHash = Array.from(new Uint8Array(hashBytes)).map(x=>x.toString(16).padStart(2,"0")).join("");
-      const { error: saveError } = await supabase.from("money_sender_device_email_verifications").upsert({user_id:uid,device_id:deviceId,pending_code_hash:codeHash,pending_expires_at:new Date(Date.now()+600000).toISOString(),attempts:0,last_sent_at:new Date().toISOString()},{onConflict:"user_id,device_id"});
-      if (saveError) throw saveError;
-      const mail = await fetch("https://api.resend.com/emails",{method:"POST",headers:{Authorization:"Bearer "+apiKey,"Content-Type":"application/json"},body:JSON.stringify({from:"Lagos Babies <no-reply@lagos-babies.com.ng>",to:[authData.user.email],subject:"Your Money Sender verification code",html:"<p>Your one-time Money Sender verification code is:</p><h1>"+codeValue+"</h1><p>It expires in 10 minutes. Ignore this email if you did not request it.</p>"})});
-      if (!mail.ok) { await supabase.from("money_sender_device_email_verifications").update({pending_code_hash:null,pending_expires_at:null}).eq("user_id",uid).eq("device_id",deviceId); return json({error:"Could not send the verification email. Please try again later."},502); }
+      const { data: issueResult, error: issueError } = await supabase.rpc("issue_money_sender_device_email_code", {
+        p_user_id:uid, p_device_id:deviceId, p_code_hash:codeHash,
+        p_expires_at:new Date(Date.now()+600000).toISOString()
+      });
+      if (issueError) throw issueError;
+      if (issueResult === "verified") return json({verified:true});
+      if (issueResult === "cooldown") return json({error:"Please wait 60 seconds before requesting another code."},429);
+      if (issueResult !== "issued") throw new Error("Could not safely issue the email verification code.");
+      const mail = await fetch("https://api.resend.com/emails",{method:"POST",headers:{Authorization:"Bearer "+apiKey,"Content-Type":"application/json"},body:JSON.stringify({from:"Lagos Babies <no-reply@lagos-babies.com.ng>",to:[authData.user.email],subject:"Your Money Sender verification code",html:"<p>Your one-time Money Sender verification code is:</p><h1>"+codeValue+"</h1><p>It expires in 10 minutes. Ignore this email if you did not request it.</p>"}),signal:AbortSignal.timeout(15_000)});
+      if (!mail.ok) { await checkDbWrite(supabase.from("money_sender_device_email_verifications").update({pending_code_hash:null,pending_expires_at:null}).eq("user_id",uid).eq("device_id",deviceId).eq("pending_code_hash",codeHash)); return json({error:"Could not send the verification email. Please try again later."},502); }
       return json({sent:true});
     }
 
