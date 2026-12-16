@@ -369,6 +369,45 @@ export default function MoneySender() {
     return true;
   }
 
+  async function resumeQueuedBulk(batch: Result, rows: Result[]) {
+    if (!connected || !emailVerified) {
+      showNotice('bulk', 'Reconnect LagosLife and verify this browser device before continuing the batch.');
+      setNoticeError('bulk', true);
+      return;
+    }
+    if (transferJob && ['running','paused','unknown'].includes(transferJob.status)) {
+      showNotice('bulk', 'Resolve the current transfer first. No queued recipient has been sent.');
+      setNoticeError('bulk', true);
+      return;
+    }
+    const blocked = rows.some(row => !['completed','queued'].includes(String(row.status)));
+    const queued = rows.filter(row => row.status === 'queued');
+    const perPlayer = Number(batch.amount_each);
+    if (blocked || !queued.length || !Number.isSafeInteger(perPlayer) || perPlayer <= 0) {
+      showNotice('bulk', 'This batch has a recipient requiring review or has no queued recipients left. Check the receipt before continuing.');
+      setNoticeError('bulk', true);
+      return;
+    }
+    const total = perPlayer * queued.length;
+    if (!Number.isSafeInteger(total)) {
+      showNotice('bulk', 'The remaining batch total is too large to process safely.');
+      setNoticeError('bulk', true);
+      return;
+    }
+    if (!window.confirm('Continue this saved batch? Only the '+queued.length+' recipients still marked QUEUED will be sent '+money(perPlayer)+' each. Already completed recipients will not be sent again. Remaining planned total: '+money(total)+'.')) return;
+    setBusy('bulk-resume');
+    try {
+      await continueBulkRecipients(batch.id, queued, 0, perPlayer, pin);
+      await loadBulkReceipts();
+    } catch (e:any) {
+      showNotice('bulk', e.message || 'Could not continue the saved batch. Check its receipt before retrying.');
+      setNoticeError('bulk', true);
+      await loadBulkReceipts();
+    } finally {
+      setBusy('');
+    }
+  }
+
   async function sendBulkMoney(e: React.FormEvent) {
     e.preventDefault();
     const names = bulkUsernames.split(/[\\n,;]+/).map(x=>x.trim()).filter(Boolean);
@@ -610,6 +649,7 @@ export default function MoneySender() {
                     <div className="ms-receipt-batch-head"><div><b>{rows.length} recipients · {money(batch.amount_each)} each</b><small>{new Date(batch.created_at).toLocaleString()} · {batch.status}</small></div><button type="button" className="ms-secondary-btn" onClick={()=>shareReceipt(batch,rows)}>Share receipt</button></div>
                     <div className="ms-receipt-rows">{rows.map(row=><div className="ms-receipt-row" key={row.id}><span>@{row.recipient_username}</span><b>{money(row.confirmed_amount)}</b><small>{row.status}</small></div>)}</div>
                     <div className="ms-receipt-total">Batch total: {money(rows.reduce((sum,row)=>sum+Number(row.confirmed_amount||0),0))} confirmed of {money(batch.total_amount)}</div>
+                    {rows.some(row=>row.status==='queued') && <button type="button" className="primary-btn" onClick={()=>void resumeQueuedBulk(batch,rows)} disabled={!!busy || transferRunning || Boolean(transferJob && ['running','paused','unknown'].includes(transferJob.status))}>{busy==='bulk-resume'?'Continuing saved batch...':'Continue queued recipients'}</button>}
                   </div>;
                 })}
               </div>
