@@ -591,7 +591,9 @@ Deno.serve(async req => {
           return json({error:data.error || "LagosLife is rate limiting transfers.",retryIn,status:"cooldown",job},429);
         }
         if (res.status === 200) {
-          const confirmed = Number(job.confirmed_amount)+Number(next.amount);
+          const previouslyConfirmed = (chunks || []).filter((c:any)=>c.status==="succeeded")
+            .reduce((sum:number,c:any)=>sum+Number(c.amount || 0),0);
+          const confirmed = previouslyConfirmed + Number(next.amount);
           const isLast = Number(next.chunk_index) === Number(job.chunk_count);
           const { error: successChunkError } = await supabase.from("money_sender_transfer_chunks")
             .update({status:"succeeded",provider_response:data,completed_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",next.id);
