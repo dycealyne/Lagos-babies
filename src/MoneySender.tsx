@@ -662,7 +662,7 @@ export default function MoneySender() {
               {renderNotice('progress')}
               <form className="ms-form" onSubmit={resumeLegacyTransfer}>
                 <label>6-DIGIT LAGOSLIFE VERIFICATION CODE<input value={legacyCode} onChange={e=>setLegacyCode(e.target.value.replace(/\D/g,'').slice(0,6))} inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="Enter LagosLife code" required/></label>
-                <label>TRANSACTION PIN (IF REQUIRED)<input type="password" inputMode="numeric" maxLength={4} value={legacyPin} onChange={e=>setLegacyPin(e.target.value.replace(/\D/g,'').slice(0,4))} placeholder="Enter your 4-digit PIN if LagosLife asks"/></label>
+                <label>TRANSACTION PIN (IF REQUIRED)<input type="password" inputMode="numeric" maxLength={6} value={legacyPin} onChange={e=>setLegacyPin(e.target.value.replace(/\D/g,'').slice(0,6))} placeholder="Enter your 4–6 digit LagosLife PIN"/></label>
                 <button className="primary-btn" disabled={busy==='legacy-recovery' || legacyCode.length!==6}>{busy==='legacy-recovery'?'Verifying original transfer...':'Verify & resume original transfer'}</button>
               </form>
               <small className="ms-amount-help">Only continue if you requested this exact transfer. Never share the code with anyone.</small>
@@ -694,7 +694,7 @@ export default function MoneySender() {
                   {['1B','50B','100B','500B','1T','2T'].map(value=><button type="button" key={value} className={amount===value?'active':''} onClick={()=>setAmount(value)}>{value}</button>)}
                 </div>
                 <small className="ms-amount-help">Suggestions only. Enter any positive whole-number amount. B = billion · T = trillion. Transfers are limited to 1,000 chunks of up to ₦100B each.</small>
-                <label>TRANSACTION PIN (IF REQUIRED)<input type="password" inputMode="numeric" maxLength={4} value={pin} onChange={e=>setPin(e.target.value.replace(/\D/g,'').slice(0,4))} placeholder="4-digit PIN"/></label>
+                <label>TRANSACTION PIN (IF REQUIRED)<input type="password" inputMode="numeric" maxLength={6} value={pin} onChange={e=>setPin(e.target.value.replace(/\D/g,'').slice(0,6))} placeholder="4–6 digit PIN"/></label>
                 <button className="primary-btn" disabled={busy==='send' || transferRunning}>{busy==='send'?'Starting transfer...':'Confirm & send money'}</button>
               </form>
             )}
@@ -715,7 +715,7 @@ export default function MoneySender() {
               <div className="ms-progress-meta"><b>{Math.min(100,Math.round(Number(transferJob.confirmed_amount)/Number(transferJob.total_amount)*100))}%</b><span>{transferChunks.filter(chunk=>chunk.status==='succeeded').length} / {transferJob.chunk_count} chunks confirmed</span></div>
               <small className="ms-amount-help">{Number(transferJob.total_amount)>100000000000 ? 'Transfers above ₦100B are split into chunks of up to ₦100B, with the LagosLife cooldown between chunks.' : 'Transfers up to ₦100B are sent as one request.'}</small>
               {transferJob.status==='running' && !transferRunning && (
-                <label className="ms-resume-pin">TRANSACTION PIN (IF REQUIRED)<input type="password" inputMode="numeric" maxLength={4} value={pin} onChange={e=>setPin(e.target.value.replace(/\D/g,'').slice(0,4))} placeholder="Enter PIN if required"/></label>
+                <label className="ms-resume-pin">TRANSACTION PIN (IF REQUIRED)<input type="password" inputMode="numeric" maxLength={6} value={pin} onChange={e=>setPin(e.target.value.replace(/\D/g,'').slice(0,6))} placeholder="Enter PIN if required"/></label>
               )}
               {['running','paused','unknown'].includes(transferJob.status) && (
                 <div className="ms-progress-actions">
@@ -749,7 +749,7 @@ export default function MoneySender() {
               <label>RECIPIENT USERNAMES (ONE PER LINE OR COMMA-SEPARATED)<textarea rows={5} value={bulkUsernames} onChange={e=>setBulkUsernames(e.target.value)} placeholder={"PlayerOne\nPlayerTwo\nPlayerThree"} required/></label>
               <label>AMOUNT EACH PLAYER RECEIVES<input type="text" value={bulkAmount} onChange={e=>setBulkAmount(e.target.value.toUpperCase().replace(/[^0-9.BT,]/g,""))} placeholder="e.g. 2B" required/></label>
               <small className="ms-amount-help">The amount is per recipient, not shared between recipients. Each recipient receives the full amount in one request up to ₦100B; larger amounts are split into 100B chunks. A bulk batch is limited to 1,000 payment chunks across all recipients.</small>
-              <label>TRANSACTION PIN (IF REQUIRED)<input type="password" inputMode="numeric" maxLength={4} value={pin} onChange={e=>setPin(e.target.value.replace(/\D/g,'').slice(0,4))} placeholder="4-digit PIN"/></label>
+              <label>TRANSACTION PIN (IF REQUIRED)<input type="password" inputMode="numeric" maxLength={6} value={pin} onChange={e=>setPin(e.target.value.replace(/\D/g,'').slice(0,6))} placeholder="4–6 digit PIN"/></label>
               <button className="primary-btn" disabled={!!busy || transferRunning}>{busy==="bulk-start"?"Checking recipients...":"Review & send bulk transfer"}</button>
             </form>
           </div>
@@ -816,7 +816,7 @@ export default function MoneySender() {
                     return <div className="ms-auto-run" key={run.id}>
                       <div><b>Run #{run.run_number} · {run.status}</b><small>{new Date(run.scheduled_for).toLocaleString('en-NG',{timeZone:'Africa/Lagos'})} WAT · {pending} recipient(s) awaiting confirmation</small></div>
                       {run.status==='queued' && schedule.status==='active' && <div className="ms-auto-run-confirm">
-                        <label>TRANSACTION PIN (ONLY IF LAGOSLIFE REQUIRES IT)<input type="password" inputMode="numeric" maxLength={4} autoComplete="off" value={autoRunPin} onChange={e=>setAutoRunPin(e.target.value.replace(/\D/g,'').slice(0,4))} placeholder="Leave blank if not required"/></label>
+                        <label>TRANSACTION PIN (ONLY IF LAGOSLIFE REQUIRES IT)<input type="password" inputMode="numeric" maxLength={6} autoComplete="off" value={autoRunPin} onChange={e=>setAutoRunPin(e.target.value.replace(/\D/g,'').slice(0,6))} placeholder="Leave blank if not required"/></label>
                         <button type="button" className="primary-btn" onClick={()=>void startScheduledRun(run)} disabled={!!busy}>{busy==='auto-run'?'Starting confirmed run...':'Review & confirm payments'}</button>
                       </div>}
                       {run.status==='completed' && <small>All recipients in this run have confirmed receipts.</small>}
