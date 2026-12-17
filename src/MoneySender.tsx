@@ -50,7 +50,7 @@ export default function MoneySender() {
   const [amount, setAmount] = useState('');
   const [pin, setPin] = useState('');
   const [busy, setBusy] = useState('');
-  const [notices, setNotices] = useState<Record<string, { message: string; error: boolean }>>({});
+  const [notices, setNotices] = useState<Record<string, { message: string; error: boolean; createdAt: number }>>({});
 
   const [stepTwoFactor, setStepTwoFactor] = useState(false);
   const [stepCode, setStepCode] = useState('');
@@ -62,9 +62,6 @@ export default function MoneySender() {
   const [legacyPin, setLegacyPin] = useState('');
   const [transferChunks, setTransferChunks] = useState<Result[]>([]);
   const [transferRunning, setTransferRunning] = useState(false);
-  const [emailVerified, setEmailVerified] = useState(false);
-  const [emailCode, setEmailCode] = useState('');
-  const [emailCodeSent, setEmailCodeSent] = useState(false);
   const [bulkUsernames, setBulkUsernames] = useState('');
   const [bulkAmount, setBulkAmount] = useState('');
   const [bulkReceipts, setBulkReceipts] = useState<Result[]>([]);
@@ -72,11 +69,30 @@ export default function MoneySender() {
   const [bulkBatchOpen, setBulkBatchOpen] = useState(false);
   const [pendingBulkRun, setPendingBulkRun] = useState<{batchId:string;recipients:Result[];amount:number;pin:string;currentTransferId:string;nextIndex:number} | null>(null);
   const [activeTab, setActiveTab] = useState<'single' | 'bulk' | 'auto'>('single');
+  const [autoFrequency, setAutoFrequency] = useState<'once'|'daily'|'weekly'|'monthly'>('daily');
+  const [autoStartDate, setAutoStartDate] = useState('');
+  const [autoEndDate, setAutoEndDate] = useState('');
+  const [autoTime, setAutoTime] = useState('09:00');
+  const [autoUsernames, setAutoUsernames] = useState('');
+  const [autoAmount, setAutoAmount] = useState('');
+  const [autoSchedules, setAutoSchedules] = useState<Result[]>([]);
+  const [autoScheduleRecipients, setAutoScheduleRecipients] = useState<Result[]>([]);
+  const [autoRuns, setAutoRuns] = useState<Result[]>([]);
+  const [autoRunRecipients, setAutoRunRecipients] = useState<Result[]>([]);
+  const [autoRunPin, setAutoRunPin] = useState('');
+
   const stopRunRef = useRef(false);
 
-  function showNotice(key: string, message: string) { setNotices(previous => ({ ...previous, [key]: { message, error: false } })); }
-  function setNoticeError(key: string, error: boolean) { setNotices(previous => ({ ...previous, [key]: { message: previous[key]?.message || '', error } })); }
-  function renderNotice(key: string) { const item = notices[key]; return item?.message ? <div role="status" aria-live="polite" className={'ms-notice '+(item.error?'error':'')}><span>{item.error?<CircleAlert size={17}/>:<CheckCircle2 size={17}/>}</span>{key==='progress' && cooldownSeconds>0 && item.message.startsWith('Please wait ') ? `Please wait ${cooldownSeconds}s before sending again from this LagosLife account.` : item.message}</div> : null; }
+  function showNotice(key: string, message: string) { setNotices(previous => ({ ...previous, [key]: { message, error: false, createdAt: Date.now() } })); }
+  function setNoticeError(key: string, error: boolean) { setNotices(previous => ({ ...previous, [key]: { message: previous[key]?.message || '', error, createdAt: previous[key]?.createdAt || Date.now() } })); }
+  function renderNotice(key: string) { const item = notices[key]; return item?.message ? <div key={key+'-'+item.message+'-'+item.createdAt} role="status" aria-live="polite" className={'ms-notice '+(item.error?'error':'')}><span>{item.error?<CircleAlert size={17}/>:<CheckCircle2 size={17}/>}</span>{key==='progress' && cooldownSeconds>0 && item.message.startsWith('Please wait ') ? `Please wait ${cooldownSeconds}s before sending again from this LagosLife account.` : item.message}</div> : null; }
+
+  useEffect(() => {
+    const timers = Object.entries(notices).map(([key, item]) => window.setTimeout(() => {
+      setNotices(previous => previous[key] === item ? Object.fromEntries(Object.entries(previous).filter(([noticeKey]) => noticeKey !== key)) : previous);
+    }, 8000));
+    return () => timers.forEach(timer => window.clearTimeout(timer));
+  }, [notices]);
 
   useEffect(() => {
     if (cooldownSeconds <= 0) return;
@@ -275,7 +291,6 @@ export default function MoneySender() {
     callMoneySender({ action: 'me' }).then(async () => {
       if (!active) return;
       setConnected(true);
-      try { const verification = await callMoneySender({ action:'email_verification_status' }); if (active) { setEmailVerified(Boolean(verification.verified)); setEmailCodeSent(Boolean(verification.codePending)); } } catch { /* verification status can be loaded after migration */ }
       try { const b = await callMoneySender({ action: 'balance' }); if (active) setBalance(b); }
       catch { /* show connect prompt if the session expired */ }
       try { const legacy = await callMoneySender({ action:'legacy_pending_transfer' }); if (active) setLegacyPending(legacy.transfer || null); } catch { /* legacy status can be loaded separately */ }
@@ -303,11 +318,6 @@ export default function MoneySender() {
         showNotice('account', 'LagosLife requires an additional verification step.');
       } else {
         setConnected(true);
-        try {
-          const verification = await callMoneySender({action:'email_verification_status'});
-          setEmailVerified(Boolean(verification.verified));
-          setEmailCodeSent(Boolean(verification.codePending));
-        } catch { /* loaded on next refresh */ }
         await refreshBalance();
         await restoreTransferState();
         showNotice('account', 'LagosLife account connected successfully.');
@@ -323,11 +333,6 @@ export default function MoneySender() {
       const result = await callMoneySender({ action: 'complete_login_2fa', code });
       if (!result.authenticated) throw new Error('LagosLife verification was not completed.');
       setTwoFactor(false); setCode(''); setConnected(true);
-      try {
-        const verification = await callMoneySender({action:'email_verification_status'});
-        setEmailVerified(Boolean(verification.verified));
-        setEmailCodeSent(Boolean(verification.codePending));
-      } catch { /* verification status can be restored after refresh */ }
       await refreshBalance();
       await restoreTransferState();
       showNotice('account', 'LagosLife account connected successfully.'); setNoticeError('account', false);
@@ -335,37 +340,127 @@ export default function MoneySender() {
     finally { setBusy(''); }
   }
 
-  async function requestFirstTransferEmailCode() {
-    setBusy('email-send');
-    try {
-      const result = await callMoneySender({ action:'send_first_transfer_email_code' });
-      if (result.verified) {
-        setEmailVerified(true);
-        setEmailCodeSent(false);
-        setEmailCode('');
-        showNotice('email', 'This browser device is already email-verified. You can now make Money Sender transfers.');
-      } else {
-        setEmailCodeSent(Boolean(result.sent));
-        showNotice('email', result.message || 'A verification code has been sent to your confirmed account email.');
-      }
-      setNoticeError('email', false);
-    } catch (e:any) { showNotice('email', e.message || 'Could not send the email code.'); setNoticeError('email', true); }
-    finally { setBusy(''); }
-  }
-
-  async function verifyFirstTransferEmail(e: React.FormEvent) {
-    e.preventDefault();
-    setBusy('email-verify');
-    try {
-      const result = await callMoneySender({ action:'verify_first_transfer_email_code', code:emailCode });
-      if (!result.verified) throw new Error('Email verification was not completed.');
-      setEmailVerified(true); setEmailCode('');
-      showNotice('email', 'Email verified. You can now make Money Sender transfers.'); setNoticeError('email', false);
-    } catch (e:any) { showNotice('email', e.message || 'Email verification failed.'); setNoticeError('email', true); }
-    finally { setBusy(''); }
-  }
   async function loadBulkReceipts() {
     try { const result = await callMoneySender({action:'bulk_receipts'}); setBulkReceipts(result.batches || []); setBulkReceiptRecipients(result.recipients || []); } catch { /* receipt history becomes available after its migration */ }
+  }
+
+  async function loadAutoSchedules() {
+    try {
+      const result = await callMoneySender({action:'list_schedules'});
+      setAutoSchedules(result.schedules || []);
+      setAutoScheduleRecipients(result.recipients || []);
+      setAutoRuns(result.runs || []);
+      setAutoRunRecipients(result.runRecipients || []);
+    } catch (e:any) {
+      showNotice('auto',e.message || 'Could not load Auto-Sprayer schedules.');
+      setNoticeError('auto',true);
+    }
+  }
+
+  async function createAutoSchedule(e: React.FormEvent) {
+    e.preventDefault();
+    const usernames = autoUsernames.split(/[\\n,]+/).map(name=>name.trim().replace(/^@/,'')).filter(Boolean);
+    const amountEach = parseAmount(autoAmount);
+    if (!autoStartDate) { showNotice('auto','Choose the first scheduled date.'); setNoticeError('auto',true); return; }
+    if (!usernames.length || usernames.length>100) { showNotice('auto','Enter between 1 and 100 usernames.'); setNoticeError('auto',true); return; }
+    if (!Number.isSafeInteger(amountEach) || amountEach<=0) { showNotice('auto','Enter a valid whole-number amount per recipient.'); setNoticeError('auto',true); return; }
+    const localStart = new Date(`${autoStartDate}T${autoTime}:00+01:00`);
+    if (!Number.isFinite(localStart.getTime()) || localStart.getTime()<=Date.now()) { showNotice('auto','Choose a future date and time in Nigeria time (WAT).'); setNoticeError('auto',true); return; }
+    const localEnd = autoEndDate ? new Date(`${autoEndDate}T23:59:59+01:00`) : null;
+    if (localEnd && localEnd.getTime()<localStart.getTime()) { showNotice('auto','The end date cannot be earlier than the first run.'); setNoticeError('auto',true); return; }
+    const day = new Date(`${autoStartDate}T12:00:00+01:00`);
+    setBusy('auto-create');
+    try {
+      const result = await callMoneySender({
+        action:'create_schedule',frequency:autoFrequency,amountEach,usernames,
+        startAt:localStart.toISOString(),endAt:localEnd?.toISOString() || null,
+        scheduleTime:autoTime,
+        dayOfWeek:autoFrequency==='weekly'?day.getUTCDay():null,
+        dayOfMonth:autoFrequency==='monthly'?Number(autoStartDate.slice(8,10)):null
+      });
+      showNotice('auto',result.message || 'Auto-Sprayer schedule saved as a draft.');
+      setNoticeError('auto',false);
+      setAutoUsernames('');
+      setAutoAmount('');
+      await loadAutoSchedules();
+    } catch (err:any) {
+      showNotice('auto',err.message || 'Could not save this Auto-Sprayer schedule.');
+      setNoticeError('auto',true);
+    } finally { setBusy(''); }
+  }
+
+  async function cancelAutoSchedule(scheduleId:string) {
+    if (!window.confirm('Cancel this saved Auto-Sprayer schedule? No payments have been sent by a draft schedule.')) return;
+    setBusy('auto-cancel');
+    try {
+      const result = await callMoneySender({action:'cancel_schedule',scheduleId});
+      showNotice('auto',result.message || 'Schedule cancelled.');
+      setNoticeError('auto',false);
+      await loadAutoSchedules();
+    } catch (err:any) {
+      showNotice('auto',err.message || 'Could not cancel this schedule.');
+      setNoticeError('auto',true);
+    } finally { setBusy(''); }
+  }
+
+  async function updateAutoSchedule(scheduleId:string,action:'activate_schedule'|'pause_schedule'|'resume_schedule'|'cancel_schedule') {
+    const messages:Record<string,string> = {
+      activate_schedule:'Activate this schedule? When a run becomes due, it will wait for your review. No money is sent automatically.',
+      pause_schedule:'Pause this Auto-Sprayer schedule? Future due runs will stop being queued.',
+      resume_schedule:'Resume this Auto-Sprayer schedule? Due runs will still require your manual confirmation.',
+      cancel_schedule:'Cancel this Auto-Sprayer schedule? Any unconfirmed run will be cancelled; completed payments remain in history.'
+    };
+    if(!window.confirm(messages[action])) return;
+    setBusy('auto-control');
+    try {
+      const result=await callMoneySender({action,scheduleId});
+      showNotice('auto',result.message||'Schedule updated.');
+      setNoticeError('auto',false);
+      await loadAutoSchedules();
+    } catch(err:any) {
+      showNotice('auto',err.message||'Could not update this schedule.');
+      setNoticeError('auto',true);
+    } finally { setBusy(''); }
+  }
+
+  async function startScheduledRun(run:Result) {
+    const schedule=autoSchedules.find(item=>item.id===run.schedule_id);
+    const recipients=autoRunRecipients.filter(item=>item.run_id===run.id && item.status==='pending');
+    if(!schedule || !recipients.length || run.status!=='queued') {
+      showNotice('auto','This scheduled run is not ready. Refresh the schedule list.');
+      setNoticeError('auto',true);
+      return;
+    }
+    const amount=Number(schedule.amount_each);
+    const total=amount*recipients.length;
+    if(!Number.isSafeInteger(amount)||amount<=0||!Number.isSafeInteger(total)) {
+      showNotice('auto','The scheduled amount is outside the safe calculation range.');
+      setNoticeError('auto',true);
+      return;
+    }
+    if(!window.confirm('Confirm this scheduled payment run? '+recipients.length+' recipients will each receive '+money(amount)+'. Total: '+money(total)+'. Payments will be sent one at a time and may require LagosLife verification or PIN.')) return;
+    setBusy('auto-run');
+    try {
+      const created=await callMoneySender({
+        action:'start_bulk_transfer',
+        scheduleRunId:run.id,
+        usernames:recipients.map(row=>row.recipient_username),
+        amountEach:amount
+      });
+      setBulkBatchOpen(true);
+      const completed=await continueBulkRecipients(created.batch.id,created.recipients,0,amount,autoRunPin);
+      setAutoRunPin('');
+      await loadAutoSchedules();
+      if(completed) {
+        showNotice('auto','Scheduled run completed. Check the receipt for confirmed payments.');
+        setNoticeError('auto',false);
+      }
+    } catch(err:any) {
+      setAutoRunPin('');
+      showNotice('auto',err.message||'Could not start this scheduled payment run. Check receipts before retrying.');
+      setNoticeError('auto',true);
+      await loadAutoSchedules();
+    } finally { setBusy(''); }
   }
 
   async function shareReceipt(batch: Result, recipientRows: Result[]) {
@@ -405,8 +500,8 @@ export default function MoneySender() {
   }
 
   async function resumeQueuedBulk(batch: Result, rows: Result[]) {
-    if (!connected || !emailVerified) {
-      showNotice('bulk', 'Reconnect LagosLife and verify this browser device before continuing the batch.');
+    if (!connected) {
+      showNotice('bulk', 'Reconnect your LagosLife account before continuing the batch.');
       setNoticeError('bulk', true);
       return;
     }
@@ -447,7 +542,6 @@ export default function MoneySender() {
     e.preventDefault();
     const names = bulkUsernames.split(/[\\n,;]+/).map(x=>x.trim()).filter(Boolean);
     const perPlayer = parseAmount(bulkAmount);
-    if (!emailVerified) { showNotice('bulk', 'Verify your Lagos Babies email before starting a transfer.'); setNoticeError('bulk', true); return; }
     if (!names.length || names.length>100) { showNotice('bulk', 'Enter between 1 and 100 usernames.'); setNoticeError('bulk', true); return; }
     if (new Set(names.map(x=>x.toLowerCase())).size!==names.length) { showNotice('bulk', 'Remove duplicate usernames before continuing.'); setNoticeError('bulk', true); return; }
     if (!Number.isSafeInteger(perPlayer) || perPlayer<=0) { showNotice('bulk', 'Enter a valid amount per player, such as 2B or 1T.'); setNoticeError('bulk', true); return; }
@@ -540,21 +634,6 @@ export default function MoneySender() {
         <div><span className="section-kicker">LAGOS BABIES · PLAYER SERVICES</span><h1>Money <em>Sender</em></h1><p>Send directly from your LagosLife game wallet to another LagosLife player.</p></div>
       </div>
       <div className="ms-security-note"><LockKeyhole size={17}/><span>Your LagosLife session is encrypted and handled by the secure server. Lagos Babies points are not used for these transfers.</span></div>
-      {connected && !emailVerified && (
-        <div className="ms-card ms-email-verification">
-          <div className="ms-card-heading"><LockKeyhole size={22}/><div><h2>Verify your email once</h2><p>Before your first Money Sender transfer, we send one 6-digit code to your confirmed Lagos Babies email. This verification is saved for this browser device and shared by Single Transfer, Bulk Distribution and Auto-Sprayer. A new device must verify separately. It remains active on this device even if you disconnect LagosLife.</p></div></div>
-          {renderNotice('email')}
-          {!emailCodeSent ? (
-            <button type="button" className="primary-btn" onClick={requestFirstTransferEmailCode} disabled={!!busy}>{busy==="email-send"?"Sending code...":"Send verification code"}</button>
-          ) : (
-            <form className="ms-form" onSubmit={verifyFirstTransferEmail}>
-              <label>6-DIGIT EMAIL CODE<input value={emailCode} onChange={e=>setEmailCode(e.target.value.replace(/\D/g,"").slice(0,6))} inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="Enter code from your email" required/></label>
-              <button className="primary-btn" disabled={busy==="email-verify" || emailCode.length!==6}>{busy==="email-verify"?"Verifying...":"Verify email"}</button>
-              <button type="button" className="ms-secondary-btn" onClick={requestFirstTransferEmailCode} disabled={!!busy}>Resend code</button>
-            </form>
-          )}
-        </div>
-      )}
       {restoringSession ? (
         <div className="ms-card"><div className="ms-card-heading"><RefreshCw size={22}/><div><h2>Restoring your session</h2><p>Checking your saved LagosLife connection. You will stay signed in after refreshing while your secure session remains valid.</p></div></div></div>
       ) : !connected ? (
@@ -597,9 +676,8 @@ export default function MoneySender() {
           <nav className="ms-tabs" aria-label="Money Sender options">
             <button type="button" className={activeTab==='single'?'active':''} aria-pressed={activeTab==='single'} onClick={()=>setActiveTab('single')}>Single transfer</button>
             <button type="button" className={activeTab==='bulk'?'active':''} aria-pressed={activeTab==='bulk'} onClick={()=>{setActiveTab('bulk');void loadBulkReceipts();}}>Bulk distribution</button>
-            <button type="button" className={activeTab==='auto'?'active':''} aria-pressed={activeTab==='auto'} onClick={()=>setActiveTab('auto')}>Auto-Sprayer</button>
+            <button type="button" className={activeTab==='auto'?'active':''} aria-pressed={activeTab==='auto'} onClick={()=>{setActiveTab('auto');void loadAutoSchedules();}}>Auto-Sprayer</button>
           </nav>
-          {emailVerified && <div className="ms-schedule-status ms-verification-active"><LockKeyhole size={18}/><div><b>One-time email verification active</b><p>Your email verification applies to all three transfer modes on this device. A new device must verify separately. LagosLife may still request a fresh security code if its session expires or it requires extra verification.</p></div></div>}
           {activeTab==='single' && <div className="ms-card">
             <div className="ms-card-heading"><ArrowUpRight size={22}/><div><h2>Send money</h2><p>Transfers are deducted from your real LagosLife game wallet.</p></div></div>
             {renderNotice('recipient')}
@@ -608,7 +686,7 @@ export default function MoneySender() {
               <label>RECIPIENT LAGOSLIFE USERNAME<input value={recipient} onChange={e=>{setRecipient(e.target.value);setVerifiedRecipient(null);}} placeholder="Enter exact username" required/></label>
               <button className="ms-secondary-btn" disabled={busy==='lookup' || !recipient.trim()}>{busy==='lookup'?'Checking...':'Verify recipient'}</button>
             </form>
-            {verifiedRecipient && emailVerified && (
+            {verifiedRecipient && (
               <form className="ms-form ms-transfer-form" onSubmit={sendMoney}>
                 <div className="ms-recipient"><CheckCircle2 size={18}/><div><b>@{verifiedRecipient.username}</b><small>Verified LagosLife player</small></div></div>
                 <label>AMOUNT TO SEND (₦)<input type="text" inputMode="text" value={amount} onChange={e=>setAmount(e.target.value.toUpperCase().replace(/[^0-9.BT,]/g,''))} placeholder="e.g. 1B, 50B or 1T" required/></label>
@@ -692,11 +770,63 @@ export default function MoneySender() {
               </div>
             </details>
           </div></>}
-          {activeTab==='auto' && <div className="ms-card ms-auto-card">
-            <div className="ms-card-heading"><RefreshCw size={22}/><div><h2>Auto-Sprayer</h2><p>Schedule equal-amount distributions to one player or a list of players.</p></div></div>
-            <div className="ms-schedule-status"><LockKeyhole size={20}/><div><b>Scheduling is being prepared securely</b><p>One-time, daily, weekly and monthly schedules will use Nigeria time (WAT). The system must be able to verify each run and prevent duplicate payments before scheduling can be enabled.</p></div></div>
-            <p className="ms-amount-help">No schedule has been created and no money will be sent from this section yet. Your existing Single Transfer and Bulk Distribution tools remain available.</p>
-          </div>}
+          {activeTab==='auto' && <>
+            <div className="ms-card ms-auto-card">
+              <div className="ms-card-heading"><RefreshCw size={22}/><div><h2>Auto-Sprayer</h2><p>Plan equal-amount distributions to one player or a list of players.</p></div></div>
+              <div className="ms-schedule-status"><LockKeyhole size={20}/><div><b>Automatic execution is safely locked</b><p>You can save and review schedules now. They remain drafts until the server scheduler, duplicate-payment protection and provider verification are fully tested. Saving a schedule does not send money.</p></div></div>
+              {renderNotice('auto')}
+              <form className="ms-form ms-auto-form" onSubmit={createAutoSchedule}>
+                <label>TRANSFER FREQUENCY
+                  <select value={autoFrequency} onChange={e=>setAutoFrequency(e.target.value as any)}>
+                    <option value="once">One-time</option><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option>
+                  </select>
+                </label>
+                <div className="ms-auto-date-grid">
+                  <label>{autoFrequency==='once'?'TRANSFER DATE':'FIRST RUN DATE'}<input type="date" value={autoStartDate} onChange={e=>setAutoStartDate(e.target.value)} required/></label>
+                  <label>{autoFrequency==='once'?'TRANSFER TIME':'RUN TIME (WAT)'}<input type="time" value={autoTime} onChange={e=>setAutoTime(e.target.value)} required/></label>
+                </div>
+                {autoFrequency!=='once' && <p className="ms-amount-help">{autoFrequency==='daily'?'Repeats every day.':autoFrequency==='weekly' && autoStartDate?'Repeats every '+new Intl.DateTimeFormat('en-NG',{weekday:'long',timeZone:'Africa/Lagos'}).format(new Date(autoStartDate+'T12:00:00+01:00'))+'.':autoFrequency==='monthly' && autoStartDate?'Repeats on day '+Number(autoStartDate.slice(8,10))+' of each month.':'Choose the first run date to set the repeat day.'}</p>}
+                {autoFrequency!=='once' && <label>OPTIONAL END DATE<input type="date" min={autoStartDate || undefined} value={autoEndDate} onChange={e=>setAutoEndDate(e.target.value)}/></label>}
+                <label>RECIPIENT USERNAMES (ONE PER LINE OR COMMA-SEPARATED)<textarea rows={5} value={autoUsernames} onChange={e=>setAutoUsernames(e.target.value)} placeholder={"PlayerOne\nPlayerTwo\nPlayerThree"} required/></label>
+                <label>AMOUNT EACH RECIPIENT RECEIVES<input type="text" value={autoAmount} onChange={e=>setAutoAmount(e.target.value.toUpperCase().replace(/[^0-9.BT,]/g,''))} placeholder="e.g. 2B" required/></label>
+                <div className="ms-auto-total"><span>{autoUsernames.split(/[\\n,]+/).map(x=>x.trim()).filter(Boolean).length} recipient(s) · {money(parseAmount(autoAmount))} each</span><b>Per-run total: {money(parseAmount(autoAmount)*autoUsernames.split(/[\\n,]+/).map(x=>x.trim()).filter(Boolean).length)}</b></div>
+                <small className="ms-amount-help">Maximum 100 usernames per schedule. Every recipient receives the full amount on each scheduled run. LagosLife usernames are checked before the draft is saved.</small>
+                <button className="primary-btn" disabled={!!busy}>{busy==='auto-create'?'Verifying recipients & saving...':'Review & save schedule'}</button>
+              </form>
+            </div>
+            <div className="ms-card ms-auto-list">
+              <div className="ms-card-heading"><RefreshCw size={20}/><div><h2>Saved schedules</h2><p>{autoSchedules.length} saved schedule(s)</p></div></div>
+              <p className="ms-amount-help">Schedules create due runs automatically. For safety, each payment run waits for your review and confirmation; LagosLife PIN or security checks are never bypassed or stored.</p>
+              {autoSchedules.length===0 ? <p className="ms-amount-help">Your saved Auto-Sprayer schedules will appear here.</p> : autoSchedules.map(schedule=>{
+                const rows=autoScheduleRecipients.filter(row=>row.schedule_id===schedule.id);
+                const runs=autoRuns.filter(run=>run.schedule_id===schedule.id);
+                const frequencyLabel=({once:'One-time',daily:'Daily',weekly:'Weekly',monthly:'Monthly'} as Record<string,string>)[schedule.frequency] || schedule.frequency;
+                return <div className="ms-auto-schedule" key={schedule.id}>
+                  <div className="ms-auto-schedule-head"><div><b>{frequencyLabel} · {money(schedule.amount_each)} each</b><small>{new Date(schedule.start_at).toLocaleString('en-NG',{timeZone:'Africa/Lagos'})} WAT · {schedule.status}</small></div><b>{money(schedule.total_per_run)} / run</b></div>
+                  <div className="ms-auto-schedule-users">{rows.map(row=>'@'+row.recipient_username).join(' · ')}</div>
+                  <div className="ms-auto-schedule-foot"><span>{rows.length} recipient(s) · Next: {schedule.next_run_at?new Date(schedule.next_run_at).toLocaleString('en-NG',{timeZone:'Africa/Lagos'})+' WAT':'not scheduled'}</span>
+                    {schedule.status==='draft' && <button type="button" className="ms-secondary-btn" onClick={()=>void updateAutoSchedule(schedule.id,'activate_schedule')} disabled={!!busy}>Activate</button>}
+                    {schedule.status==='active' && <button type="button" className="ms-secondary-btn" onClick={()=>void updateAutoSchedule(schedule.id,'pause_schedule')} disabled={!!busy}>Pause</button>}
+                    {['paused','needs_attention'].includes(schedule.status) && <button type="button" className="ms-secondary-btn" onClick={()=>void updateAutoSchedule(schedule.id,'resume_schedule')} disabled={!!busy}>Resume</button>}
+                    {!['completed','cancelled'].includes(schedule.status) && <button type="button" className="ms-secondary-btn" onClick={()=>void updateAutoSchedule(schedule.id,'cancel_schedule')} disabled={!!busy}>Cancel</button>}
+                  </div>
+                  {runs.map(run=>{
+                    const runRows=autoRunRecipients.filter(row=>row.run_id===run.id);
+                    const pending=runRows.filter(row=>row.status==='pending').length;
+                    return <div className="ms-auto-run" key={run.id}>
+                      <div><b>Run #{run.run_number} · {run.status}</b><small>{new Date(run.scheduled_for).toLocaleString('en-NG',{timeZone:'Africa/Lagos'})} WAT · {pending} recipient(s) awaiting confirmation</small></div>
+                      {run.status==='queued' && schedule.status==='active' && <div className="ms-auto-run-confirm">
+                        <label>TRANSACTION PIN (ONLY IF LAGOSLIFE REQUIRES IT)<input type="password" inputMode="numeric" maxLength={4} autoComplete="off" value={autoRunPin} onChange={e=>setAutoRunPin(e.target.value.replace(/\D/g,'').slice(0,4))} placeholder="Leave blank if not required"/></label>
+                        <button type="button" className="primary-btn" onClick={()=>void startScheduledRun(run)} disabled={!!busy}>{busy==='auto-run'?'Starting confirmed run...':'Review & confirm payments'}</button>
+                      </div>}
+                      {run.status==='completed' && <small>All recipients in this run have confirmed receipts.</small>}
+                      {run.status==='unknown' && <small>Payment outcome needs manual review. Do not retry until LagosLife history is checked.</small>}
+                    </div>;
+                  })}
+                </div>;
+              })}
+            </div>
+          </>}
           <div className="ms-card ms-disconnect"><div><b>LagosLife account connected</b><small>Disconnect when you finish using Money Sender.</small></div><button className="ms-secondary-btn" onClick={disconnect} disabled={!!busy}>{busy==='logout'?'Disconnecting...':'Disconnect'}</button></div>
         </>
       )}

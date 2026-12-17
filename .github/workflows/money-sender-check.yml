@@ -5,6 +5,7 @@ on:
     branches:
       - supabase-migration
       - money-sender-responsive-redesign
+      - auto-sprayer-foundation
     paths:
       - "src/**"
       - "supabase/functions/money-sender/**"
@@ -42,3 +43,8 @@ jobs:
         with:
           deno-version: v2.x
       - run: deno check supabase/functions/money-sender/index.ts
+      - name: Verify Auto-Sprayer uses manual confirmation only
+        run: |
+          grep -q "private.money_sender_prepare_due_schedule_runs" supabase/migrations/202612160007_money_sender_auto_sprayer_execution.sql
+          ! grep -q "net.http_post" supabase/migrations/202612160007_money_sender_auto_sprayer_execution.sql
+          grep -q "execution_mode = 'manual_hold'" supabase/migrations/202612160006_money_sender_auto_sprayer_schedule_drafts.sql
