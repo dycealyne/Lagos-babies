@@ -1094,7 +1094,7 @@ Deno.serve(async req => {
       if (startAt.getTime() > Date.now() + 2*365*24*60*60*1000)
         return json({error:"Schedules can start no more than two years ahead."},400);
       const scheduleTime = String(input.scheduleTime || "");
-      if (!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(scheduleTime))
+      if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(scheduleTime))
         return json({error:"Choose a valid schedule time."},400);
       const watTime = new Intl.DateTimeFormat("en-GB",{timeZone:"Africa/Lagos",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(startAt);
       if (watTime !== scheduleTime)
