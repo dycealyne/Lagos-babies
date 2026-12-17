@@ -325,33 +325,19 @@ Deno.serve(async req => {
         if (page.error) throw page.error;
         for (const job of page.data || []) jobsById.set(job.id,job);
       }
-      const reconciledRecipients = (recipients || []).map((recipient:any)=>{
+      // Transaction history is a success-only ledger: hide failed, queued,
+      // pending, partial and uncertain recipients. Keep a row only when its
+      // durable transfer job completed and the provider-confirmed amount is > 0.
+      const successfulRecipients = (recipients || []).map((recipient:any)=>{
         const job = recipient.transfer_job_id ? jobsById.get(recipient.transfer_job_id) : null;
-        if (!job || !["running","paused","completed","cancelled","failed","unknown"].includes(job.status)) return recipient;
-        return {...recipient,status:job.status,confirmed_amount:String(job.confirmed_amount || 0)};
-      });
-      const recipientsByBatch = new Map<string,any[]>();
-      for (const recipient of reconciledRecipients) {
-        const group = recipientsByBatch.get(recipient.batch_id) || [];
-        group.push(recipient);
-        recipientsByBatch.set(recipient.batch_id,group);
-      }
-      const reconciledBatches = (batches || []).map((batch:any)=>{
-        const rows = recipientsByBatch.get(batch.id) || [];
-        if (!rows.length) return batch;
-        const statuses = rows.map((r:any)=>r.status);
-        let status = batch.status;
-        if (statuses.every((s:string)=>s==="completed")) status = "completed";
-        else if (statuses.every((s:string)=>s==="cancelled")) status = "cancelled";
-        else if (statuses.every((s:string)=>s==="failed")) status = "failed";
-        else if (statuses.includes("unknown")) status = "unknown";
-        else if (statuses.some((s:string)=>s==="running")) status = "running";
-        else if (statuses.some((s:string)=>s==="paused")) status = "paused";
-        else if (statuses.every((s:string)=>s==="queued")) status = "queued";
-        else if (statuses.some((s:string)=>["completed","failed","cancelled"].includes(s))) status = "partial";
-        return {...batch,status};
-      });
-      return json({batches:reconciledBatches,recipients:reconciledRecipients});
+        const status = job?.status || recipient.status;
+        const confirmedAmount = Number(job?.confirmed_amount ?? recipient.confirmed_amount ?? 0);
+        return {...recipient,status,confirmed_amount:String(confirmedAmount)};
+      }).filter((recipient:any)=>recipient.status==="completed" && Number(recipient.confirmed_amount)>0);
+      const successfulBatchIds = new Set(successfulRecipients.map((recipient:any)=>recipient.batch_id));
+      const successfulBatches = (batches || []).filter((batch:any)=>successfulBatchIds.has(batch.id))
+        .map((batch:any)=>({...batch,status:"completed"}));
+      return json({batches:successfulBatches,recipients:successfulRecipients});
     }
     if (action === "start_transfer") {
       const recipientId = String(input.recipientId || "");
