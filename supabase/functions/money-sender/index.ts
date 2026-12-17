@@ -850,7 +850,7 @@ Deno.serve(async req => {
         }
         let res: Response;
         try {
-          res = await provider("/api/send",cookie,"POST",{to:job.recipient_player_id,amount:Number(next.amount),...(pin ? {pin}: {})},{"idempotency-key":next.idempotency_key});
+          res = await provider("/api/send",cookie,"POST",{to:job.recipient_player_id,amount:Number(next.amount),...(pin ? {pin,transactionPin:pin}: {})},{"idempotency-key":next.idempotency_key});
         } catch {
           await checkDbWrite(supabase.from("money_sender_transfer_chunks").update({status:"unknown",provider_response:{message:"Network outcome uncertain; do not retry this chunk."},updated_at:new Date().toISOString()}).eq("id",next.id));
           await checkDbWrite(supabase.from("money_sender_transfer_chunks")
@@ -943,6 +943,8 @@ Deno.serve(async req => {
           return json({job:finalJob,chunks:updatedChunks || [],chunkSent:true,done:finalJob.status!=="running"});
         }
         const isExplicitNoSendGuard = data?.code === "money_guard_confirm";
+        const isPinSetupMismatch = data?.code === "pin_setup" && Boolean(pin);
+        if (isPinSetupMismatch) data.error = "LagosLife rejected the PIN sent by Money Sender and still reports PIN setup required. Your PIN was supplied to the provider; do not reset it or keep retrying. This failed chunk was not confirmed.";
         // LagosLife returns this explicit confirmation warning before sending; it is a retryable refusal, not an uncertain payment.
         const finalStatus = isExplicitNoSendGuard ? "failed" : uncertainProviderStatus(res.status) ? "unknown" : "failed";
         const { error: failedChunkError } = await supabase.from("money_sender_transfer_chunks")
