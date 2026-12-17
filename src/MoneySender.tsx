@@ -765,11 +765,11 @@ export default function MoneySender() {
               <summary><span><b>Bulk transfer receipts</b><small>{bulkReceipts.length} saved batches · grouped by transfer</small></span><span className="ms-receipt-chevron">⌄</span></summary>
               <div className="ms-receipt-list">
                 {renderNotice('receipts')}
-                {bulkReceipts.length===0 ? <p className="ms-amount-help">Your completed and partial bulk transfer receipts will appear here.</p> : bulkReceipts.map(batch=>{
+                {bulkReceipts.length===0 ? <p className="ms-amount-help">Only successful, LagosLife-confirmed bulk payments appear here.</p> : bulkReceipts.map(batch=>{
                   const rows=bulkReceiptRecipients.filter(row=>row.batch_id===batch.id);
                   return <div className="ms-receipt-batch" key={batch.id}>
-                    <div className="ms-receipt-batch-head"><div><b>{rows.length} recipients · {money(batch.amount_each)} each</b><small>{new Date(batch.created_at).toLocaleString()} · {batch.status}</small></div><button type="button" className="ms-secondary-btn" onClick={()=>shareReceipt(batch,rows)}>Share receipt</button></div>
-                    <div className="ms-receipt-rows">{rows.map(row=><div className="ms-receipt-row" key={row.id}><span>@{row.recipient_username}</span><b>{money(row.confirmed_amount)}</b><small className={statusClass(row.status)}>{statusLabel(row.status)}</small><small className={statusClass(row.status)}>{statusLabel(row.status)}</small></div>)}</div>
+                    <div className="ms-receipt-batch-head"><div><b>{rows.length} successful recipients · {money(batch.amount_each)} each</b><small>{new Date(batch.created_at).toLocaleString()} · {batch.status}</small></div><button type="button" className="ms-secondary-btn" onClick={()=>shareReceipt(batch,rows)}>Share receipt</button></div>
+                    <div className="ms-receipt-rows">{rows.map(row=><div className="ms-receipt-row" key={row.id}><span>@{row.recipient_username}</span><b>{money(row.confirmed_amount)}</b><small className={statusClass(row.status)}>{statusLabel(row.status)}</small></div>)}</div>
                     <div className="ms-receipt-total">Batch total: {money(rows.reduce((sum,row)=>sum+Number(row.confirmed_amount||0),0))} paid of {money(batch.total_amount)}</div>
                     {rows.some(row=>row.status==='queued') && <button type="button" className="primary-btn" onClick={()=>void resumeQueuedBulk(batch,rows)} disabled={!!busy || transferRunning || Boolean(transferJob && ['running','paused','unknown'].includes(transferJob.status))}>{busy==='bulk-resume'?'Continuing saved batch...':'Continue queued recipients'}</button>}
                   </div>;
