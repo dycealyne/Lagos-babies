@@ -942,7 +942,9 @@ Deno.serve(async req => {
           if (updatedChunksError) throw updatedChunksError;
           return json({job:finalJob,chunks:updatedChunks || [],chunkSent:true,done:finalJob.status!=="running"});
         }
-        const finalStatus = uncertainProviderStatus(res.status) ? "unknown" : "failed";
+        const isExplicitNoSendGuard = data?.code === "money_guard_confirm";
+        // LagosLife returns this explicit confirmation warning before sending; it is a retryable refusal, not an uncertain payment.
+        const finalStatus = isExplicitNoSendGuard ? "failed" : uncertainProviderStatus(res.status) ? "unknown" : "failed";
         const { error: failedChunkError } = await supabase.from("money_sender_transfer_chunks")
           .update({status:finalStatus,provider_response:data,updated_at:new Date().toISOString()}).eq("id",next.id);
         if (failedChunkError) throw failedChunkError;
