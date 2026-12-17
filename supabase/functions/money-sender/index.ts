@@ -662,7 +662,7 @@ Deno.serve(async req => {
       if (!cookie) return json({error:"Your LagosLife session on this device has expired. Reconnect before continuing this transfer."},401);
       const jobId = String(input.transferId || "");
       const pin = String(input.pin || "");
-      if (pin && !/^\d{4}$/.test(pin)) return json({error:"Transaction PIN must contain 4 digits."},400);
+      if (pin && !/^\d{4,6}$/.test(pin)) return json({error:"Transaction PIN must contain 4 to 6 digits."},400);
       const lockToken = crypto.randomUUID();
       const { data: lockAcquired, error: lockError } = await supabase.rpc("acquire_money_sender_send_lock", { p_user_id: uid, p_token: lockToken });
       if (lockError) throw lockError;
@@ -982,7 +982,7 @@ Deno.serve(async req => {
       if (!/^[a-f0-9]{20}$/i.test(recipientId) || !recipientUsername || recipientUsername.length>40) return json({error:"Verify a valid recipient before sending."},400);
       if (!Number.isSafeInteger(amount) || amount <= 0) return json({error:"Enter a whole-number transfer amount."},400);
       if (amount > MAX_CHUNK) return json({error:"This LagosLife single-request amount exceeds the 100B provider request limit. Use the chunked transfer flow for larger amounts."},400);
-      if (pin && !/^\d{4}$/.test(pin)) return json({error:"Transaction PIN must contain 4 digits."},400);
+      if (pin && !/^\d{4,6}$/.test(pin)) return json({error:"Transaction PIN must contain 4 to 6 digits."},400);
       const recipientLookup = await provider("/api/players?q="+encodeURIComponent(recipientUsername),cookie);
       const recipientPayload = await readJson(recipientLookup);
       if (!recipientLookup.ok) return json({error:recipientPayload.error || "Could not re-verify the recipient with LagosLife."},recipientLookup.status);
