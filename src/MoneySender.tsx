@@ -25,6 +25,13 @@ async function callMoneySender(body: Result): Promise<Result> {
   if (data?.error) throw Object.assign(new Error(data.error), data);
   return data || {};
 }
+
+const statusLabel = (status: unknown) => {
+  const value = String(status || '').toLowerCase();
+  const labels: Record<string,string> = { completed:'Confirmed', succeeded:'Confirmed', success:'Confirmed', failed:'Failed', error:'Failed', pending:'Pending', queued:'Pending', running:'Pending', processing:'Pending', paused:'Paused', cancelled:'Cancelled', canceled:'Cancelled', unknown:'Uncertain', partial:'Partially completed', draft:'Draft', active:'Active' };
+  return labels[value] || (value ? value.replace(/[_-]+/g,' ').replace(/\\b\\w/g, c=>c.toUpperCase()) : 'Pending');
+};
+const statusClass = (status: unknown) => 'ms-status ms-status-'+String(status || 'pending').toLowerCase().replace(/[^a-z0-9]+/g,'-');
 const money = (value: unknown) => value == null ? '—' : '₦' + Number(value).toLocaleString('en-NG', { maximumFractionDigits: 0 });
 function parseAmount(value: string): number {
   const normalized = value.trim().replace(/,/g, '');
@@ -464,7 +471,7 @@ export default function MoneySender() {
   }
 
   async function shareReceipt(batch: Result, recipientRows: Result[]) {
-    const lines = ['Lagos Babies · LagosLife bulk transfer receipt','Batch: '+batch.id,'Date: '+new Date(batch.created_at).toLocaleString(),'Recipients: '+batch.recipient_count,'Amount per recipient: '+money(batch.amount_each),'Total planned: '+money(batch.total_amount),'Batch status: '+batch.status,'',...recipientRows.map(row=>'@'+row.recipient_username+' — '+money(row.confirmed_amount)+' confirmed — '+row.status)];
+    const lines = ['Lagos Babies · LagosLife bulk transfer receipt','Batch: '+batch.id,'Date: '+new Date(batch.created_at).toLocaleString(),'Recipients: '+batch.recipient_count,'Amount per recipient: '+money(batch.amount_each),'Total planned: '+money(batch.total_amount),'Batch status: '+statusLabel(batch.status),'',...recipientRows.map(row=>'@'+row.recipient_username+' — '+money(row.confirmed_amount)+' paid — '+statusLabel(row.status))];
     const receiptText = lines.join('\n');
     try { if (navigator.share) await navigator.share({title:'Bulk transfer receipt',text:receiptText}); else await navigator.clipboard.writeText(receiptText); showNotice('receipts', navigator.share?'Receipt share sheet opened.':'Receipt copied. You can paste and share it.'); setNoticeError('receipts', false); }
     catch (e:any) { if (e?.name!=='AbortError') { try { await navigator.clipboard.writeText(receiptText); showNotice('receipts', 'Receipt copied. You can paste and share it.'); setNoticeError('receipts', false); } catch { showNotice('receipts', 'Could not share this receipt on this device.'); setNoticeError('receipts', true); } } }
@@ -712,7 +719,7 @@ export default function MoneySender() {
               {renderNotice('progress')}
               <div className="ms-card-heading"><RefreshCw size={20}/><div><h2>Transfer progress</h2><p>@{transferJob.recipient_username} · {money(transferJob.confirmed_amount)} of {money(transferJob.total_amount)} confirmed</p></div></div>
               <div className="ms-progress-track"><div className="ms-progress-fill" style={{width:Math.min(100,Number(transferJob.confirmed_amount)/Number(transferJob.total_amount)*100)+'%'}}/></div>
-              <div className="ms-progress-meta"><b>{Math.min(100,Math.round(Number(transferJob.confirmed_amount)/Number(transferJob.total_amount)*100))}%</b><span>{transferChunks.filter(chunk=>chunk.status==='succeeded').length} / {transferJob.chunk_count} chunks confirmed</span></div>
+              <div className="ms-progress-meta"><b>{Math.min(100,Math.round(Number(transferJob.confirmed_amount)/Number(transferJob.total_amount)*100))}%</b><span>{transferChunks.filter(chunk=>chunk.status==='succeeded').length} / {transferJob.chunk_count} chunks paid</span></div>
               <small className="ms-amount-help">{Number(transferJob.total_amount)>100000000000 ? 'Transfers above ₦100B are split into chunks of up to ₦100B, with the LagosLife cooldown between chunks.' : 'Transfers up to ₦100B are sent as one request.'}</small>
               {transferJob.status==='running' && !transferRunning && (
                 <label className="ms-resume-pin">TRANSACTION PIN (IF REQUIRED)<input type="password" inputMode="numeric" maxLength={6} value={pin} onChange={e=>setPin(e.target.value.replace(/\D/g,'').slice(0,6))} placeholder="Enter PIN if required"/></label>
@@ -762,8 +769,8 @@ export default function MoneySender() {
                   const rows=bulkReceiptRecipients.filter(row=>row.batch_id===batch.id);
                   return <div className="ms-receipt-batch" key={batch.id}>
                     <div className="ms-receipt-batch-head"><div><b>{rows.length} recipients · {money(batch.amount_each)} each</b><small>{new Date(batch.created_at).toLocaleString()} · {batch.status}</small></div><button type="button" className="ms-secondary-btn" onClick={()=>shareReceipt(batch,rows)}>Share receipt</button></div>
-                    <div className="ms-receipt-rows">{rows.map(row=><div className="ms-receipt-row" key={row.id}><span>@{row.recipient_username}</span><b>{money(row.confirmed_amount)}</b><small>{row.status}</small></div>)}</div>
-                    <div className="ms-receipt-total">Batch total: {money(rows.reduce((sum,row)=>sum+Number(row.confirmed_amount||0),0))} confirmed of {money(batch.total_amount)}</div>
+                    <div className="ms-receipt-rows">{rows.map(row=><div className="ms-receipt-row" key={row.id}><span>@{row.recipient_username}</span><b>{money(row.confirmed_amount)}</b><small className={statusClass(row.status)}>{statusLabel(row.status)}</small><small className={statusClass(row.status)}>{statusLabel(row.status)}</small></div>)}</div>
+                    <div className="ms-receipt-total">Batch total: {money(rows.reduce((sum,row)=>sum+Number(row.confirmed_amount||0),0))} paid of {money(batch.total_amount)}</div>
                     {rows.some(row=>row.status==='queued') && <button type="button" className="primary-btn" onClick={()=>void resumeQueuedBulk(batch,rows)} disabled={!!busy || transferRunning || Boolean(transferJob && ['running','paused','unknown'].includes(transferJob.status))}>{busy==='bulk-resume'?'Continuing saved batch...':'Continue queued recipients'}</button>}
                   </div>;
                 })}
@@ -814,7 +821,7 @@ export default function MoneySender() {
                     const runRows=autoRunRecipients.filter(row=>row.run_id===run.id);
                     const pending=runRows.filter(row=>row.status==='pending').length;
                     return <div className="ms-auto-run" key={run.id}>
-                      <div><b>Run #{run.run_number} · {run.status}</b><small>{new Date(run.scheduled_for).toLocaleString('en-NG',{timeZone:'Africa/Lagos'})} WAT · {pending} recipient(s) awaiting confirmation</small></div>
+                      <div><b>Run #{run.run_number} · {statusLabel(run.status)}</b><small>{new Date(run.scheduled_for).toLocaleString('en-NG',{timeZone:'Africa/Lagos'})} WAT · {pending} recipient(s) awaiting confirmation</small></div>
                       {run.status==='queued' && schedule.status==='active' && <div className="ms-auto-run-confirm">
                         <label>TRANSACTION PIN (ONLY IF LAGOSLIFE REQUIRES IT)<input type="password" inputMode="numeric" maxLength={6} autoComplete="off" value={autoRunPin} onChange={e=>setAutoRunPin(e.target.value.replace(/\D/g,'').slice(0,6))} placeholder="Leave blank if not required"/></label>
                         <button type="button" className="primary-btn" onClick={()=>void startScheduledRun(run)} disabled={!!busy}>{busy==='auto-run'?'Starting confirmed run...':'Review & confirm payments'}</button>
