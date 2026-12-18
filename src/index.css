@@ -2438,3 +2438,36 @@ body,.app-shell{background:var(--bg);color:#26352f}
   font-size:14px;
 }
 .money-sender-page .ms-auto-run-confirm .primary-btn { width:100%; }
+
+
+/* Money Sender embedded in the site without a separate tab or banner. */
+.money-sender-embed-page {
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+}
+.ms-embed-shell {
+  width: 100%;
+  min-height: 78vh;
+  overflow: hidden;
+  border: 1px solid var(--border, #263334);
+  border-radius: 14px;
+  background: var(--surface, #101718);
+}
+.ms-embedded-app {
+  display: block;
+  width: 100%;
+  height: min(82vh, 900px);
+  min-height: 640px;
+  border: 0;
+  background: #fff;
+}
+.ms-embed-error {
+  padding: 16px;
+  color: #e8c878;
+  font-size: 13px;
+}
+@media(max-width:600px) {
+  .ms-embed-shell { min-height: 75vh; border-radius: 10px; }
+  .ms-embedded-app { height: 78vh; min-height: 560px; }
+}
