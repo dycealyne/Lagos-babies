@@ -30,8 +30,8 @@ export default function LottoPage({ player, onNotice }: LottoPageProps) {
   const settlingRound = useRef<string | null>(null);
 
   const refresh = useCallback(async () => {
-    const [walletResult, roundResult, historyResult, betResult] = await Promise.all([
-      supabase.from('lotto_wallets').select('balance,locked_balance').eq('player_id', player.id).single(),
+    const [playerResult, roundResult, historyResult, betResult] = await Promise.all([
+      supabase.from('players').select('points').eq('id', player.id).single(),
       supabase.from('lotto_rounds').select('id,status,closes_at,player_pool,winning_odds,settled_at').eq('status', 'open').order('created_at', { ascending: false }).limit(1).maybeSingle(),
       supabase.from('lotto_rounds').select('id,status,closes_at,player_pool,winning_odds,settled_at').eq('status', 'settled').order('settled_at', { ascending: false }).limit(8),
       supabase.from('lotto_bets').select('id,odds,stake,created_at,round_id').eq('player_id', player.id).order('created_at', { ascending: false }).limit(12),
