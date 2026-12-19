@@ -12,7 +12,8 @@ type LottoRound = {
   id: string; status: string; closes_at: string; player_pool: number;
   winning_odds: string | null; settled_at: string | null;
 };
-type LottoBet = { id: string; odds: string; stake: number; created_at: string; round_id: string };\ntype OwnerFunding = { round_id: string; amount: number; created_at: string };
+type LottoBet = { id: string; odds: string; stake: number; created_at: string; round_id: string };
+type OwnerFunding = { round_id: string; amount: number; created_at: string };
 
 const odds = ['odd', 'even', 'red', 'blue'];
 
@@ -22,7 +23,9 @@ export default function LottoPage({ player, onNotice }: LottoPageProps) {
   const [history, setHistory] = useState<LottoRound[]>([]);
   const [bets, setBets] = useState<LottoBet[]>([]);
   const [amount, setAmount] = useState('');
-  const [stake, setStake] = useState('');\n  const [ownerAmount, setOwnerAmount] = useState('');\n  const [ownerHistory, setOwnerHistory] = useState<OwnerFunding[]>([]);
+  const [stake, setStake] = useState('');
+  const [ownerAmount, setOwnerAmount] = useState('');
+  const [ownerHistory, setOwnerHistory] = useState<OwnerFunding[]>([]);
   const [direction, setDirection] = useState<'deposit' | 'withdraw'>('deposit');
   const [choice, setChoice] = useState('odd');
   const [seconds, setSeconds] = useState(0);
@@ -43,7 +46,12 @@ export default function LottoPage({ player, onNotice }: LottoPageProps) {
     setWallet(walletResult.data);
     setRound(roundResult.data);
     setHistory(historyResult.data || []);
-    setBets(betResult.data || []);\n    if (player.role === 'owner') {\n      const { data, error } = await supabase.rpc('lotto_owner_funding_history');\n      if (error) throw error;\n      setOwnerHistory(data || []);\n    }
+    setBets(betResult.data || []);
+    if (player.role === 'owner') {
+      const { data, error } = await supabase.rpc('lotto_owner_funding_history');
+      if (error) throw error;
+      setOwnerHistory(data || []);
+    }
   }, [player.id]);
 
   useEffect(() => {
