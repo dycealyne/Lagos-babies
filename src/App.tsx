@@ -662,6 +662,7 @@ export default function App() {
             ['players', 'All players', Users],
             ['ranks', 'Leaderboard', Trophy],
             ['money-sender', 'Money Sender', WalletCards],
+            ...(player.role === 'owner' ? [['lotto', 'Lotto · TEST', Trophy]] : []),
             ['appreciation', 'Appreciation', Heart],
             ['profile', 'My profile', UserRound],
             ['settings', 'Settings', Settings],
