@@ -67,7 +67,7 @@ export default function LottoPage({ player, onNotice }: LottoPageProps) {
   }, [round]);
 
   useEffect(() => {
-    if (!round || seconds > 0 || settlingRound.current === round.id) return;
+    if (!round || new Date(round.closes_at).getTime() > Date.now() || settlingRound.current === round.id) return;
     settlingRound.current = round.id;
     supabase.rpc('lotto_settle_round', { p_round_id: round.id })
       .then(({ error }) => {
