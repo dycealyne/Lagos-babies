@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { auth, api, ws, supabase } from './supabase-client';
 import EventsPage from './EventsPage';
 import MoneySender from './MoneySender';
+import LottoPage from './LottoPage';
 import {
   Activity,
   Award,
@@ -661,6 +662,7 @@ export default function App() {
             ['players', 'All players', Users],
             ['ranks', 'Leaderboard', Trophy],
             ['money-sender', 'Money Sender', WalletCards],
+            ['lotto', 'Lotto Jackpot', Trophy],
             ['appreciation', 'Appreciation', Heart],
             ['profile', 'My profile', UserRound],
             ['settings', 'Settings', Settings],
@@ -705,7 +707,9 @@ export default function App() {
                 ? 'Dashboard'
                 : tab === 'events'
                   ? 'Events'
-                  : tab === 'chat'
+                  : tab === 'lotto'
+                ? 'Lotto Jackpot'
+                : tab === 'chat'
                   ? 'Community chat'
                   : tab === 'players'
                     ? 'Player directory'
@@ -736,6 +740,7 @@ export default function App() {
         </header>
         <div className="page-content">
           {tab === 'money-sender' && <MoneySender />}
+          {tab === 'lotto' && <LottoPage player={player} onNotice={setNotice} />}
           {tab === 'home' && (
             <>
               <section className="hero-card">
