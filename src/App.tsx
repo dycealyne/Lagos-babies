@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { auth, api, ws, supabase } from './supabase-client';
 import EventsPage from './EventsPage';
 import MoneySender from './MoneySender';
@@ -114,6 +114,7 @@ export default function App() {
   const [installPrompt, setInstallPrompt] = useState<any>(null);
   const [installBannerVisible, setInstallBannerVisible] = useState(false);
   const [player, setPlayer] = useState<Player | null>(null);
+  const syncPlayerPoints = useCallback((points: number) => setPlayer(current => current ? { ...current, points } : current), []);
   const [players, setPlayers] = useState<Player[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [tab, setTab] = useState('home');
@@ -740,7 +741,7 @@ export default function App() {
         </header>
         <div className="page-content">
           {tab === 'money-sender' && <MoneySender />}
-          {tab === 'lotto' && <LottoPage player={player} onNotice={setNotice} />}
+          {tab === 'lotto' && <LottoPage player={player} onNotice={setNotice} onBalanceChange={syncPlayerPoints} />}
           {tab === 'home' && (
             <>
               <section className="hero-card">
