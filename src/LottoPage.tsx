@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from './supabase-client';
+import './LottoPage.css';
 import { Coins, LockKeyhole, RefreshCw, Trophy, Wallet } from 'lucide-react';
 
 type LottoPageProps = {
