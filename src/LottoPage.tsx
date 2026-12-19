@@ -128,16 +128,10 @@ export default function LottoPage({ player, onNotice }: LottoPageProps) {
 
       <div className="lotto-wallet-grid">
         <article className="lotto-wallet-card">
-          <div className="lotto-card-icon"><Wallet size={20}/></div>
-          <span>YOUR LAGOS LIFE FUNDZ</span>
-          <strong>{money(balance)}</strong>
-          <small>Available balance for normal use and Lotto stakes</small>
-        </article>
-        <article className="lotto-wallet-card">
-          <div className="lotto-card-icon"><LockKeyhole size={20}/></div>
-          <span>LOCKED IN ACTIVE BETS</span>
-          <strong>{wallet ? money(wallet.locked_balance) : '—'}</strong>
-          <small>Released when the round settles</small>
+          <div className="lotto-card-icon"><Coins size={20}/></div>
+          <span>WINNER BONUS</span>
+          <strong>+50%</strong>
+          <small>Winners receive 150% of their own winning stake</small>
         </article>
         <article className="lotto-wallet-card jackpot-card">
           <div className="lotto-card-icon"><Trophy size={20}/></div>
@@ -146,19 +140,6 @@ export default function LottoPage({ player, onNotice }: LottoPageProps) {
           <small>{round ? 'Current jackpot pool' : 'Waiting for the next round'}</small>
         </article>
       </div>
-
-      <article className="lotto-panel">
-        <div className="lotto-panel-heading"><div><span className="section-kicker">PERSONAL FUNDZ WALLET</span><h2>Move your Fundz</h2></div><Coins size={22}/></div>
-        <p>Deposits move Fundz from your Lagos Life balance into Lotto. Withdrawals can only use your available, unstaked Lotto balance.</p>
-        <div className="lotto-toggle">
-          <button className={direction === 'deposit' ? 'active' : ''} onClick={() => setDirection('deposit')}>Deposit</button>
-          <button className={direction === 'withdraw' ? 'active' : ''} onClick={() => setDirection('withdraw')}>Withdraw</button>
-        </div>
-        <div className="lotto-transfer-row">
-          <input inputMode="numeric" type="number" min="1" step="1" value={amount} onChange={event => setAmount(event.target.value)} placeholder="Enter Fundz amount"/>
-          <button disabled={busy} onClick={transfer}>{busy ? 'Please wait…' : direction === 'deposit' ? 'Deposit Fundz' : 'Withdraw Fundz'}</button>
-        </div>
-      </article>
 
       <article className="lotto-panel lotto-round-panel">
         <div className="lotto-panel-heading"><div><span className="section-kicker">LIVE DRAW</span><h2>{round ? 'Round is open' : 'No active round'}</h2></div><div className="lotto-countdown">{round ? time : '—:—'}</div></div>
