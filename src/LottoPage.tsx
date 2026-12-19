@@ -6,6 +6,7 @@ import { BookOpen, Coins, History, RefreshCw, Trophy, UserRound, Wallet } from '
 type LottoPageProps = {
   player: { id: string; role?: string; points: number };
   onNotice: (message: string) => void;
+  onBalanceChange: (points: number) => void;
 };
 type LottoRound = {
   id: string; status: string; closes_at: string; player_pool: number;
@@ -17,7 +18,7 @@ type WalletTransaction = { id: string; kind: string; amount: number; created_at:
 
 const odds = ['odd', 'even', 'red', 'blue'];
 
-export default function LottoPage({ player, onNotice }: LottoPageProps) {
+export default function LottoPage({ player, onNotice, onBalanceChange }: LottoPageProps) {
   const [balance, setBalance] = useState<number | null>(null);
   const [activeTab, setActiveTab] = useState<'game' | 'rules' | 'account' | 'history'>('game');
   const [round, setRound] = useState<LottoRound | null>(null);
@@ -45,7 +46,9 @@ export default function LottoPage({ player, onNotice }: LottoPageProps) {
     if (historyResult.error) throw historyResult.error;
     if (betResult.error) throw betResult.error;
     if (accountHistoryResult.error) throw accountHistoryResult.error;
-    setBalance(Number(playerResult.data.points || 0));
+    const latestPoints = Number(playerResult.data.points || 0);
+    setBalance(latestPoints);
+    onBalanceChange(latestPoints);
     setRound(roundResult.data);
     setHistory(historyResult.data || []);
     setBets(betResult.data || []);
@@ -55,7 +58,7 @@ export default function LottoPage({ player, onNotice }: LottoPageProps) {
       if (error) throw error;
       setOwnerHistory(data || []);
     }
-  }, [player.id, player.role]);
+  }, [player.id, player.role, onBalanceChange]);
 
   useEffect(() => {
     refresh().catch(error => onNotice(error.message || 'Could not load Lotto.'));
@@ -73,7 +76,7 @@ export default function LottoPage({ player, onNotice }: LottoPageProps) {
         filter: 'id=eq.' + player.id,
       }, (payload: any) => {
         const next = Number(payload.new?.points);
-        if (Number.isFinite(next)) setBalance(next);
+        if (Number.isFinite(next)) { setBalance(next); onBalanceChange(next); }
       })
       .subscribe();
 
