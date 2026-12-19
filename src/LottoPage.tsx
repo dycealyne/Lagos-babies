@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from './supabase-client';
 import './LottoPage.css';
-import { Coins, RefreshCw, Trophy, Wallet } from 'lucide-react';
+import { BookOpen, Coins, History, RefreshCw, Trophy, UserRound, Wallet } from 'lucide-react';
 
 type LottoPageProps = {
   player: { id: string; role?: string; points: number };
@@ -18,7 +18,8 @@ type WalletTransaction = { id: string; kind: string; amount: number; created_at:
 const odds = ['odd', 'even', 'red', 'blue'];
 
 export default function LottoPage({ player, onNotice }: LottoPageProps) {
-  const [balance, setBalance] = useState(player.points);
+  const [balance, setBalance] = useState<number | null>(null);
+  const [activeTab, setActiveTab] = useState<'game' | 'rules' | 'account' | 'history'>('game');
   const [round, setRound] = useState<LottoRound | null>(null);
   const [history, setHistory] = useState<LottoRound[]>([]);
   const [bets, setBets] = useState<LottoBet[]>([]);
@@ -59,6 +60,36 @@ export default function LottoPage({ player, onNotice }: LottoPageProps) {
   useEffect(() => {
     refresh().catch(error => onNotice(error.message || 'Could not load Lotto.'));
   }, [refresh, onNotice]);
+
+  // Keep the displayed Fundz balance tied to the player's canonical players.points row.
+  // Realtime is supplemented by polling/focus refresh so the value does not stay stale.
+  useEffect(() => {
+    const channel = supabase
+      .channel('lotto-player-balance-' + player.id)
+      .on('postgres_changes', {
+        event: 'UPDATE',
+        schema: 'public',
+        table: 'players',
+        filter: 'id=eq.' + player.id,
+      }, (payload: any) => {
+        const next = Number(payload.new?.points);
+        if (Number.isFinite(next)) setBalance(next);
+      })
+      .subscribe();
+
+    const refreshVisible = () => {
+      if (document.visibilityState === 'visible') refresh().catch(() => undefined);
+    };
+    const timer = window.setInterval(refreshVisible, 8000);
+    window.addEventListener('focus', refreshVisible);
+    document.addEventListener('visibilitychange', refreshVisible);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', refreshVisible);
+      document.removeEventListener('visibilitychange', refreshVisible);
+      supabase.removeChannel(channel);
+    };
+  }, [player.id, refresh]);
 
   useEffect(() => {
     if (!round) { setSeconds(0); return; }
@@ -123,79 +154,102 @@ export default function LottoPage({ player, onNotice }: LottoPageProps) {
   const money = (value: number) => Number(value || 0).toLocaleString();
   const time = `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
 
+
   return (
     <section className="lotto-page">
-      <div className="lotto-heading">
-        <span className="section-kicker">LAGOS BABIES · LAGOS LIFE FUNDZ</span>
-        <h1>Lotto <em>Jackpot</em></h1>
-        <p>Play directly with your Lagos Life Fundz. Win and receive your stake back plus a 50% bonus.</p>
-      </div>
-
-      <div className="lotto-wallet-grid">
-        <article className="lotto-wallet-card">
-          <div className="lotto-card-icon"><Wallet size={20}/></div>
-          <span>YOUR PERSONAL JACKPOT ACCOUNT</span>
-          <strong>{money(balance)}</strong>
-          <small>Linked to your Lagos Life Fundz. One shared balance; no deposit or withdrawal needed.</small>
-        </article>
-        <article className="lotto-wallet-card">
-          <div className="lotto-card-icon"><Coins size={20}/></div>
-          <span>WINNER BONUS</span>
-          <strong>+50%</strong>
-          <small>Winners receive 150% of their own winning stake</small>
-        </article>
-        <article className="lotto-wallet-card jackpot-card">
-          <div className="lotto-card-icon"><Trophy size={20}/></div>
-          <span>ROUND JACKPOT</span>
-          <strong>{round ? money(round.player_pool) : '—'}</strong>
-          <small>{round ? 'Current jackpot pool' : 'Waiting for the next round'}</small>
-        </article>
-      </div>
-
-      <article className="lotto-panel lotto-round-panel">
-        <div className="lotto-panel-heading"><div><span className="section-kicker">LIVE DRAW</span><h2>{round ? 'Round is open' : 'No active round'}</h2></div><div className="lotto-countdown">{round ? time : '—:—'}</div></div>
-        {round ? <>
-          <p>Choose an outcome and stake between 500 million and 5 billion Fundz. The stake is deducted directly from your Lagos Life balance.</p>
-          <div className="lotto-odds-grid">
-            {odds.map(item => <button key={item} className={choice === item ? 'selected' : ''} onClick={() => setChoice(item)}>{item.toUpperCase()}</button>)}
-          </div>
-          <div className="lotto-transfer-row">
-            <input inputMode="numeric" type="number" min="500000000" max="5000000000" step="1" value={stake} onChange={event => setStake(event.target.value)} placeholder="Stake 500M–5B Fundz"/>
-            <button disabled={busy || seconds <= 0} onClick={placeBet}>Place stake</button>
-          </div>
-          <small className="lotto-note">Winning payout: 150% of your own winning stake (your stake plus a 50% bonus). Existing jackpot funds do not increase your personal payout. Losing stakes and unclaimed jackpot funds remain in the pool. AI opponents, if shown, are visual only and never use or win real Fundz.</small>
-        </> : <>
-          <p>Rounds run for 90 seconds. The next round must be opened by an authorised site administrator.</p>
-          {['owner', 'admin'].includes(player.role || '') && <button className="lotto-primary" disabled={busy} onClick={startRound}>{busy ? 'Please wait…' : 'Open 90-second round'}</button>}
-        </>}
-      </article>
-
-      {player.role === 'owner' && <article className="lotto-panel lotto-owner-panel">
-        <div className="lotto-panel-heading"><div><span className="section-kicker">DYCEALYNE · OWNER CONTROLS</span><h2>Fund the jackpot</h2></div><Trophy size={20}/></div>
-        <p>Owner contributions are deducted from your Lagos Life Fundz balance and added to the rolling jackpot. Funding history remains private to the owner.</p>
-        <div className="lotto-transfer-row">
-          <input inputMode="numeric" type="number" min="1" step="1" value={ownerAmount} onChange={event => setOwnerAmount(event.target.value)} placeholder="Fundz to add to the jackpot"/>
-          <button disabled={busy || !round} onClick={fundJackpot}>Add owner Fundz</button>
+      <header className="lotto-top">
+        <div className="lotto-title">
+          <span className="section-kicker">LAGOS BABIES · LAGOS LIFE</span>
+          <h1>Lotto <em>Jackpot</em></h1>
+          <p>Choose your outcome. Back your pick.</p>
         </div>
-        <div className="lotto-list">{ownerHistory.map((entry,index) => <div className="lotto-list-row" key={entry.round_id + entry.created_at + index}><b>OWNER FUNDING</b><span>{money(entry.amount)} Fundz</span><small>{new Date(entry.created_at).toLocaleString()}</small></div>)}</div>
-        {!ownerHistory.length && <small className="lotto-note">No owner funding records yet.</small>}
+        <div className="lotto-balance">
+          <span><Wallet size={15}/> PERSONAL GAME FUNDZ</span>
+          <strong>{balance === null ? 'Loading…' : money(balance)}</strong>
+          <small>{balance === null ? 'Checking your account' : 'Live Lagos Life balance'}</small>
+        </div>
+      </header>
+
+      <nav className="lotto-tabs" aria-label="Lotto navigation">
+        <button className={activeTab === 'game' ? 'active' : ''} onClick={() => setActiveTab('game')}><Trophy size={16}/> Game</button>
+        <button className={activeTab === 'rules' ? 'active' : ''} onClick={() => setActiveTab('rules')}><BookOpen size={16}/> Rules</button>
+        <button className={activeTab === 'account' ? 'active' : ''} onClick={() => setActiveTab('account')}><UserRound size={16}/> My account</button>
+        <button className={activeTab === 'history' ? 'active' : ''} onClick={() => setActiveTab('history')}><History size={16}/> History</button>
+      </nav>
+
+      {activeTab === 'game' && <>
+        <div className="lotto-stat-grid">
+          <article><span>WINNING PAYOUT</span><strong>150%</strong><small>Your stake + 50% bonus</small></article>
+          <article><span>MINIMUM STAKE</span><strong>500M</strong><small>Fundz per entry</small></article>
+          <article><span>MAXIMUM STAKE</span><strong>5B</strong><small>Fundz per entry</small></article>
+        </div>
+
+        <article className="lotto-panel lotto-round-panel">
+          <div className="lotto-panel-heading">
+            <div><span className="section-kicker">LIVE DRAW</span><h2>{round ? 'Round is open' : 'Waiting for a round'}</h2></div>
+            <div className="lotto-countdown">{round ? time : '—:—'}</div>
+          </div>
+          {round ? <>
+            <div className="lotto-pool-line"><span>Current jackpot pool</span><strong>{money(round.player_pool)} Fundz</strong></div>
+            <div className="lotto-odds-grid">
+              {odds.map(item => <button key={item} className={choice === item ? 'selected' : ''} onClick={() => setChoice(item)}>{item.toUpperCase()}</button>)}
+            </div>
+            <label className="lotto-field-label" htmlFor="lotto-stake">Your stake (500 million – 5 billion)</label>
+            <div className="lotto-transfer-row">
+              <input id="lotto-stake" inputMode="numeric" type="number" min="500000000" max="5000000000" step="1" value={stake} onChange={event => setStake(event.target.value)} placeholder="Enter Fundz amount"/>
+              <button disabled={busy || seconds <= 0 || balance === null || Number(stake) > balance} onClick={placeBet}>{busy ? 'Please wait…' : 'Place stake'}</button>
+            </div>
+            {balance !== null && Number(stake) > balance && <small className="lotto-error">Your available balance is not enough for this stake.</small>}
+          </> : <>
+            <p className="lotto-muted">Each draw lasts 90 seconds. An authorised administrator opens the next round.</p>
+            {['owner', 'admin'].includes(player.role || '') && <button className="lotto-primary" disabled={busy} onClick={startRound}>{busy ? 'Please wait…' : 'Open 90-second round'}</button>}
+          </>}
+        </article>
+      </>}
+
+      {activeTab === 'rules' && <article className="lotto-panel lotto-rules">
+        <div className="lotto-panel-heading"><div><span className="section-kicker">HOW TO PLAY</span><h2>Official game rules</h2></div><BookOpen size={20}/></div>
+        <ol>
+          <li><b>Choose one outcome.</b><span>Pick ODD, EVEN, RED or BLUE before the 90-second round closes.</span></li>
+          <li><b>Stake limits.</b><span>The minimum entry is 500,000,000 Fundz and the maximum is 5,000,000,000 Fundz per entry.</span></li>
+          <li><b>Direct balance deduction.</b><span>Your stake is deducted from your existing Lagos Life Fundz balance. No separate deposit is required.</span></li>
+          <li><b>Winning payout.</b><span>A winning player receives 150% of their own winning stake: the original stake plus a 50% bonus. A 5 billion Fundz winning stake pays 7.5 billion Fundz.</span></li>
+          <li><b>Jackpot pool is separate.</b><span>Money already in the jackpot does not increase your personal winning payout.</span></li>
+          <li><b>Unwon pool.</b><span>Losing stakes and unallocated jackpot funds remain in the jackpot carryover for future rounds.</span></li>
+          <li><b>Owner contributions.</b><span>Only the site owner can add extra Fundz directly to the jackpot. Contributions are taken from the owner's own Lagos Life balance.</span></li>
+          <li><b>One account balance.</b><span>Your Personal Jackpot Account mirrors your Lagos Life Fundz. It is not a second wallet and has no separate deposit or withdrawal.</span></li>
+          <li><b>Fair play.</b><span>Only real player entries affect Fundz. Any decorative or AI opponents cannot stake, win or change the pool.</span></li>
+          <li><b>Round closure.</b><span>Entries close when the 90-second timer reaches zero. Late entries are rejected.</span></li>
+        </ol>
       </article>}
 
-      <article className="lotto-panel">
-        <div className="lotto-panel-heading"><div><span className="section-kicker">PERSONAL JACKPOT ACCOUNT</span><h2>Account history</h2></div></div>
-        <p>Your personal account balance is linked to your Lagos Life Fundz balance. Stakes and winnings are recorded here automatically.</p>
-        {accountHistory.length ? <div className="lotto-list">{accountHistory.map(entry => <div className="lotto-list-row" key={entry.id}><b>{entry.kind.replaceAll('_', ' ').toUpperCase()}</b><span>{money(entry.amount)} Fundz</span><small>{new Date(entry.created_at).toLocaleString()}</small></div>)}</div> : <p>No Jackpot Account activity yet.</p>}
-      </article>
+      {activeTab === 'account' && <>
+        <div className="lotto-account-hero">
+          <div><span className="section-kicker">YOUR LINKED ACCOUNT</span><h2>Personal Jackpot Account</h2><p>This balance is read directly from your Lagos Life player account.</p></div>
+          <strong>{balance === null ? 'Loading…' : money(balance)} <small>Fundz</small></strong>
+        </div>
+        <article className="lotto-panel">
+          <div className="lotto-panel-heading"><div><span className="section-kicker">ACCOUNT ACTIVITY</span><h2>Fundz transactions</h2></div><button className="lotto-refresh" onClick={() => refresh().catch(error => onNotice(error.message))}><RefreshCw size={16}/> Refresh</button></div>
+          {accountHistory.length ? <div className="lotto-list">{accountHistory.map(entry => <div className="lotto-list-row" key={entry.id}><b>{entry.kind.replaceAll('_', ' ').toUpperCase()}</b><span>{money(entry.amount)} Fundz</span><small>{new Date(entry.created_at).toLocaleString()}</small></div>)}</div> : <p className="lotto-muted">Your game transactions will appear here.</p>}
+        </article>
+        {player.role === 'owner' && <article className="lotto-panel lotto-owner-panel">
+          <div className="lotto-panel-heading"><div><span className="section-kicker">OWNER ONLY</span><h2>Fund the jackpot</h2></div><Trophy size={20}/></div>
+          <p className="lotto-muted">Contributions are deducted from your own Lagos Life Fundz. The funding record is private.</p>
+          <div className="lotto-transfer-row"><input inputMode="numeric" type="number" min="1" step="1" value={ownerAmount} onChange={event => setOwnerAmount(event.target.value)} placeholder="Fundz to add"/><button disabled={busy || !round} onClick={fundJackpot}>Add Fundz</button></div>
+          {ownerHistory.length > 0 && <div className="lotto-list">{ownerHistory.map((entry,index) => <div className="lotto-list-row" key={entry.round_id + entry.created_at + index}><b>OWNER FUNDING</b><span>{money(entry.amount)} Fundz</span><small>{new Date(entry.created_at).toLocaleString()}</small></div>)}</div>}
+        </article>}
+      </>}
 
-      <article className="lotto-panel">
-        <div className="lotto-panel-heading"><div><span className="section-kicker">YOUR ACTIVITY</span><h2>Recent stakes</h2></div><button className="lotto-refresh" onClick={() => refresh().catch(error => onNotice(error.message))}><RefreshCw size={16}/> Refresh</button></div>
-        {bets.length ? <div className="lotto-list">{bets.map(bet => <div className="lotto-list-row" key={bet.id}><b>{bet.odds.toUpperCase()}</b><span>{money(bet.stake)} Fundz</span><small>{new Date(bet.created_at).toLocaleString()}</small></div>)}</div> : <p>You have not placed a Lotto stake yet.</p>}
-      </article>
-
-      <article className="lotto-panel">
-        <div className="lotto-panel-heading"><div><span className="section-kicker">PAST DRAWS</span><h2>Recent results</h2></div></div>
-        {history.length ? <div className="lotto-list">{history.map(item => <div className="lotto-list-row" key={item.id}><b>{item.winning_odds?.toUpperCase() || 'DRAW'}</b><span>Pool {money(item.player_pool)}</span><small>{item.settled_at ? new Date(item.settled_at).toLocaleString() : ''}</small></div>)}</div> : <p>Completed rounds will appear here.</p>}
-      </article>
+      {activeTab === 'history' && <>
+        <article className="lotto-panel">
+          <div className="lotto-panel-heading"><div><span className="section-kicker">YOUR ENTRIES</span><h2>Recent stakes</h2></div><button className="lotto-refresh" onClick={() => refresh().catch(error => onNotice(error.message))}><RefreshCw size={16}/> Refresh</button></div>
+          {bets.length ? <div className="lotto-list">{bets.map(bet => <div className="lotto-list-row" key={bet.id}><b>{bet.odds.toUpperCase()}</b><span>{money(bet.stake)} Fundz</span><small>{new Date(bet.created_at).toLocaleString()}</small></div>)}</div> : <p className="lotto-muted">You have not placed a Lotto entry yet.</p>}
+        </article>
+        <article className="lotto-panel">
+          <div className="lotto-panel-heading"><div><span className="section-kicker">DRAW ARCHIVE</span><h2>Recent results</h2></div></div>
+          {history.length ? <div className="lotto-list">{history.map(item => <div className="lotto-list-row" key={item.id}><b>{item.winning_odds?.toUpperCase() || 'DRAW'}</b><span>Pool {money(item.player_pool)}</span><small>{item.settled_at ? new Date(item.settled_at).toLocaleString() : ''}</small></div>)}</div> : <p className="lotto-muted">Completed draws will appear here.</p>}
+        </article>
+      </>}
     </section>
   );
 }
