@@ -662,7 +662,6 @@ export default function App() {
             ['players', 'All players', Users],
             ['ranks', 'Leaderboard', Trophy],
             ['money-sender', 'Money Sender', WalletCards],
-            ['lotto', 'Lotto Jackpot', Trophy],
             ['appreciation', 'Appreciation', Heart],
             ['profile', 'My profile', UserRound],
             ['settings', 'Settings', Settings],
