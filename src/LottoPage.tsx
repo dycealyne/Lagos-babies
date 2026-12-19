@@ -12,7 +12,7 @@ type LottoRound = {
   id: string; status: string; closes_at: string; player_pool: number;
   winning_odds: string | null; settled_at: string | null;
 };
-type LottoBet = { id: string; odds: string; stake: number; created_at: string; round_id: string };
+type LottoBet = { id: string; odds: string; stake: number; created_at: string; round_id: string };\ntype OwnerFunding = { round_id: string; amount: number; created_at: string };
 
 const odds = ['odd', 'even', 'red', 'blue'];
 
@@ -22,7 +22,7 @@ export default function LottoPage({ player, onNotice }: LottoPageProps) {
   const [history, setHistory] = useState<LottoRound[]>([]);
   const [bets, setBets] = useState<LottoBet[]>([]);
   const [amount, setAmount] = useState('');
-  const [stake, setStake] = useState('');
+  const [stake, setStake] = useState('');\n  const [ownerAmount, setOwnerAmount] = useState('');\n  const [ownerHistory, setOwnerHistory] = useState<OwnerFunding[]>([]);
   const [direction, setDirection] = useState<'deposit' | 'withdraw'>('deposit');
   const [choice, setChoice] = useState('odd');
   const [seconds, setSeconds] = useState(0);
@@ -43,7 +43,7 @@ export default function LottoPage({ player, onNotice }: LottoPageProps) {
     setWallet(walletResult.data);
     setRound(roundResult.data);
     setHistory(historyResult.data || []);
-    setBets(betResult.data || []);
+    setBets(betResult.data || []);\n    if (player.role === 'owner') {\n      const { data, error } = await supabase.rpc('lotto_owner_funding_history');\n      if (error) throw error;\n      setOwnerHistory(data || []);\n    }
   }, [player.id]);
 
   useEffect(() => {
@@ -95,6 +95,21 @@ export default function LottoPage({ player, onNotice }: LottoPageProps) {
       await refresh();
       onNotice('Your stake has been locked into this round.');
     } catch (error: any) { onNotice(error.message || 'Your stake could not be placed.'); }
+    finally { setBusy(false); }
+  }
+
+  async function fundJackpot() {
+    const value = Number(ownerAmount);
+    if (!round) { onNotice('Open a round before adding owner funding.'); return; }
+    if (!Number.isSafeInteger(value) || value < 1) { onNotice('Enter a valid whole Fundz amount.'); return; }
+    setBusy(true);
+    try {
+      const { error } = await supabase.rpc('lotto_owner_fund', { p_round_id: round.id, p_amount: value });
+      if (error) throw error;
+      setOwnerAmount('');
+      await refresh();
+      onNotice('Your Fundz contribution was added to the jackpot.');
+    } catch (error: any) { onNotice(error.message || 'Owner funding failed.'); }
     finally { setBusy(false); }
   }
 
@@ -171,6 +186,17 @@ export default function LottoPage({ player, onNotice }: LottoPageProps) {
           {['owner', 'admin'].includes(player.role || '') && <button className="lotto-primary" disabled={busy} onClick={startRound}>{busy ? 'Please wait…' : 'Open 90-second round'}</button>}
         </>}
       </article>
+
+      {player.role === 'owner' && <article className="lotto-panel lotto-owner-panel">
+        <div className="lotto-panel-heading"><div><span className="section-kicker">DYCEALYNE · OWNER CONTROLS</span><h2>Fund the jackpot</h2></div><Trophy size={20}/></div>
+        <p>Owner contributions are deducted from your own Lagos Life Fundz balance. The funding history is private and is only available to the owner.</p>
+        <div className="lotto-transfer-row">
+          <input inputMode="numeric" type="number" min="1" step="1" value={ownerAmount} onChange={event => setOwnerAmount(event.target.value)} placeholder="Fundz to add to this round"/>
+          <button disabled={busy || !round} onClick={fundJackpot}>Add owner Fundz</button>
+        </div>
+        <div className="lotto-list">{ownerHistory.map((entry,index) => <div className="lotto-list-row" key={entry.round_id + entry.created_at + index}><b>OWNER FUNDING</b><span>{money(entry.amount)} Fundz</span><small>{new Date(entry.created_at).toLocaleString()}</small></div>)}</div>
+        {!ownerHistory.length && <small className="lotto-note">No owner funding records yet.</small>}
+      </article>}
 
       <article className="lotto-panel">
         <div className="lotto-panel-heading"><div><span className="section-kicker">YOUR ACTIVITY</span><h2>Recent stakes</h2></div><button className="lotto-refresh" onClick={() => refresh().catch(error => onNotice(error.message))}><RefreshCw size={16}/> Refresh</button></div>
