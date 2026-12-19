@@ -128,6 +128,12 @@ export default function LottoPage({ player, onNotice }: LottoPageProps) {
 
       <div className="lotto-wallet-grid">
         <article className="lotto-wallet-card">
+          <div className="lotto-card-icon"><Wallet size={20}/></div>
+          <span>YOUR LAGOS LIFE FUNDZ</span>
+          <strong>{money(balance)}</strong>
+          <small>Available balance for normal use and Lotto stakes</small>
+        </article>
+        <article className="lotto-wallet-card">
           <div className="lotto-card-icon"><Coins size={20}/></div>
           <span>WINNER BONUS</span>
           <strong>+50%</strong>
@@ -149,7 +155,7 @@ export default function LottoPage({ player, onNotice }: LottoPageProps) {
             {odds.map(item => <button key={item} className={choice === item ? 'selected' : ''} onClick={() => setChoice(item)}>{item.toUpperCase()}</button>)}
           </div>
           <div className="lotto-transfer-row">
-            <input inputMode="numeric" type="number" min="1" step="1" value={stake} onChange={event => setStake(event.target.value)} placeholder="Stake 500M–5B Fundz"/>
+            <input inputMode="numeric" type="number" min="500000000" max="5000000000" step="1" value={stake} onChange={event => setStake(event.target.value)} placeholder="Stake 500M–5B Fundz"/>
             <button disabled={busy || seconds <= 0} onClick={placeBet}>Place stake</button>
           </div>
           <small className="lotto-note">Winning payout: 150% of your own winning stake (your stake plus a 50% bonus). Existing jackpot funds do not increase your personal payout. Losing stakes and unclaimed jackpot funds remain in the pool. AI opponents, if shown, are visual only and never use or win real Fundz.</small>
