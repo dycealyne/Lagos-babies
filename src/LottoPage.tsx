@@ -13,6 +13,7 @@ type LottoRound = {
 };
 type LottoBet = { id: string; odds: string; stake: number; created_at: string; round_id: string };
 type OwnerFunding = { round_id: string; amount: number; created_at: string };
+type WalletTransaction = { id: string; kind: string; amount: number; created_at: string };
 
 const odds = ['odd', 'even', 'red', 'blue'];
 
@@ -21,6 +22,7 @@ export default function LottoPage({ player, onNotice }: LottoPageProps) {
   const [round, setRound] = useState<LottoRound | null>(null);
   const [history, setHistory] = useState<LottoRound[]>([]);
   const [bets, setBets] = useState<LottoBet[]>([]);
+  const [accountHistory, setAccountHistory] = useState<WalletTransaction[]>([]);
   const [stake, setStake] = useState('');
   const [ownerAmount, setOwnerAmount] = useState('');
   const [ownerHistory, setOwnerHistory] = useState<OwnerFunding[]>([]);
@@ -30,20 +32,23 @@ export default function LottoPage({ player, onNotice }: LottoPageProps) {
   const settlingRound = useRef<string | null>(null);
 
   const refresh = useCallback(async () => {
-    const [playerResult, roundResult, historyResult, betResult] = await Promise.all([
+    const [playerResult, roundResult, historyResult, betResult, accountHistoryResult] = await Promise.all([
       supabase.from('players').select('points').eq('id', player.id).single(),
       supabase.from('lotto_rounds').select('id,status,closes_at,player_pool,winning_odds,settled_at').eq('status', 'open').order('created_at', { ascending: false }).limit(1).maybeSingle(),
       supabase.from('lotto_rounds').select('id,status,closes_at,player_pool,winning_odds,settled_at').eq('status', 'settled').order('settled_at', { ascending: false }).limit(8),
       supabase.from('lotto_bets').select('id,odds,stake,created_at,round_id').eq('player_id', player.id).order('created_at', { ascending: false }).limit(12),
+      supabase.from('lotto_wallet_transactions').select('id,kind,amount,created_at').eq('player_id', player.id).order('created_at', { ascending: false }).limit(20),
     ]);
     if (playerResult.error) throw playerResult.error;
     if (roundResult.error) throw roundResult.error;
     if (historyResult.error) throw historyResult.error;
     if (betResult.error) throw betResult.error;
+    if (accountHistoryResult.error) throw accountHistoryResult.error;
     setBalance(Number(playerResult.data.points || 0));
     setRound(roundResult.data);
     setHistory(historyResult.data || []);
     setBets(betResult.data || []);
+    setAccountHistory(accountHistoryResult.data || []);
     if (player.role === 'owner') {
       const { data, error } = await supabase.rpc('lotto_owner_funding_history');
       if (error) throw error;
@@ -129,9 +134,9 @@ export default function LottoPage({ player, onNotice }: LottoPageProps) {
       <div className="lotto-wallet-grid">
         <article className="lotto-wallet-card">
           <div className="lotto-card-icon"><Wallet size={20}/></div>
-          <span>YOUR LAGOS LIFE FUNDZ</span>
+          <span>YOUR PERSONAL JACKPOT ACCOUNT</span>
           <strong>{money(balance)}</strong>
-          <small>Available balance for normal use and Lotto stakes</small>
+          <small>Linked to your Lagos Life Fundz. One shared balance; no deposit or withdrawal needed.</small>
         </article>
         <article className="lotto-wallet-card">
           <div className="lotto-card-icon"><Coins size={20}/></div>
@@ -175,6 +180,12 @@ export default function LottoPage({ player, onNotice }: LottoPageProps) {
         <div className="lotto-list">{ownerHistory.map((entry,index) => <div className="lotto-list-row" key={entry.round_id + entry.created_at + index}><b>OWNER FUNDING</b><span>{money(entry.amount)} Fundz</span><small>{new Date(entry.created_at).toLocaleString()}</small></div>)}</div>
         {!ownerHistory.length && <small className="lotto-note">No owner funding records yet.</small>}
       </article>}
+
+      <article className="lotto-panel">
+        <div className="lotto-panel-heading"><div><span className="section-kicker">PERSONAL JACKPOT ACCOUNT</span><h2>Account history</h2></div></div>
+        <p>Your personal account balance is linked to your Lagos Life Fundz balance. Stakes and winnings are recorded here automatically.</p>
+        {accountHistory.length ? <div className="lotto-list">{accountHistory.map(entry => <div className="lotto-list-row" key={entry.id}><b>{entry.kind.replaceAll('_', ' ').toUpperCase()}</b><span>{money(entry.amount)} Fundz</span><small>{new Date(entry.created_at).toLocaleString()}</small></div>)}</div> : <p>No Jackpot Account activity yet.</p>}
+      </article>
 
       <article className="lotto-panel">
         <div className="lotto-panel-heading"><div><span className="section-kicker">YOUR ACTIVITY</span><h2>Recent stakes</h2></div><button className="lotto-refresh" onClick={() => refresh().catch(error => onNotice(error.message))}><RefreshCw size={16}/> Refresh</button></div>
