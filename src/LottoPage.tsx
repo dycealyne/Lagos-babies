@@ -52,7 +52,7 @@ export default function LottoPage({ player, onNotice }: LottoPageProps) {
       if (error) throw error;
       setOwnerHistory(data || []);
     }
-  }, [player.id]);
+  }, [player.id, player.role]);
 
   useEffect(() => {
     refresh().catch(error => onNotice(error.message || 'Could not load Lotto.'));
@@ -71,7 +71,7 @@ export default function LottoPage({ player, onNotice }: LottoPageProps) {
     settlingRound.current = round.id;
     supabase.rpc('lotto_settle_round', { p_round_id: round.id })
       .then(({ error }) => {
-        if (error) onNotice(error.message || 'The draw could not be settled yet.');
+        if (error) { settlingRound.current = null; onNotice(error.message || 'The draw could not be settled yet.'); }
         else onNotice('Round completed. Check the result below.');
       })
       .finally(() => refresh().catch(() => undefined));
