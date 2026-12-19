@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from './supabase-client';
 import './LottoPage.css';
 import { Coins, LockKeyhole, RefreshCw, Trophy, Wallet } from 'lucide-react';
@@ -27,6 +27,7 @@ export default function LottoPage({ player, onNotice }: LottoPageProps) {
   const [choice, setChoice] = useState('odd');
   const [seconds, setSeconds] = useState(0);
   const [busy, setBusy] = useState(false);
+  const settlingRound = useRef<string | null>(null);
 
   const refresh = useCallback(async () => {
     const [walletResult, roundResult, historyResult, betResult] = await Promise.all([
@@ -58,23 +59,15 @@ export default function LottoPage({ player, onNotice }: LottoPageProps) {
   }, [round]);
 
   useEffect(() => {
-    if (!round || seconds > 0 || busy) return;
-    let cancelled = false;
-    setBusy(true);
+    if (!round || seconds > 0 || settlingRound.current === round.id) return;
+    settlingRound.current = round.id;
     supabase.rpc('lotto_settle_round', { p_round_id: round.id })
       .then(({ error }) => {
-        if (cancelled) return;
         if (error) onNotice(error.message || 'The draw could not be settled yet.');
         else onNotice('Round completed. Check the result below.');
       })
-      .finally(() => {
-        if (!cancelled) {
-          setBusy(false);
-          refresh().catch(() => undefined);
-        }
-      });
-    return () => { cancelled = true; };
-  }, [round, seconds, busy, onNotice, refresh]);
+      .finally(() => refresh().catch(() => undefined));
+  }, [round, seconds, onNotice, refresh]);
 
   async function transfer() {
     const value = Number(amount);
@@ -144,7 +137,7 @@ export default function LottoPage({ player, onNotice }: LottoPageProps) {
           <div className="lotto-card-icon"><Trophy size={20}/></div>
           <span>ROUND JACKPOT</span>
           <strong>{round ? money(round.player_pool) : '—'}</strong>
-          <small>{round ? 'Current player-funded pool' : 'Waiting for the next round'}</small>
+          <small>{round ? 'Current jackpot pool' : 'Waiting for the next round'}</small>
         </article>
       </div>
 
