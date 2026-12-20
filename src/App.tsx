@@ -660,11 +660,11 @@ export default function App() {
         <nav className="side-nav">
           {[
             ['home', 'Home', Home],
+            ['activity', 'Weekly activity & giveaway', Trophy],
             ['events', 'Events', Activity],
             ['chat', 'Community chat', MessageCircle],
             ['players', 'All players', Users],
             ['ranks', 'Leaderboard', Trophy],
-            ['activity', 'Players activity', Activity],
             ['money-sender', 'Money Sender', WalletCards],
             ['appreciation', 'Appreciation', Heart],
             ['profile', 'My profile', UserRound],
@@ -915,6 +915,7 @@ export default function App() {
                 {weeklyActivity.map((p, i) => (
                   <article key={p.player_id} className="rank-row" style={{background: i < 3 ? 'linear-gradient(100deg, rgba(212,175,55,.18), rgba(212,175,55,.05))' : 'linear-gradient(100deg, rgba(176,110,55,.20), rgba(176,110,55,.06))', border: '1px solid ' + (i < 3 ? 'rgba(226,190,75,.35)' : 'rgba(176,110,55,.35)'), borderRadius: 14, padding: '14px 18px', marginBottom: 10}}>
                     <span className="rank-number">{String(i + 1).padStart(2, '0')}</span>
+                    {i < 3 && <span aria-label={i === 0 ? 'First place emblem' : i === 1 ? 'Second place emblem' : 'Third place emblem'} title={i === 0 ? '1st place' : i === 1 ? '2nd place' : '3rd place'} style={{color:'#f4c95d',display:'inline-flex',alignItems:'center',marginRight:8}}><Trophy size={21} fill="currentColor" /></span>}
                     <div className="avatar rank-avatar">{p.avatar_url ? <img src={p.avatar_url}/> : initials(p.username)}</div>
                     <div className="rank-person"><b>{p.username}</b><small>{i === 0 ? '1st place · Gold' : i === 1 ? '2nd place · Gold' : i === 2 ? '3rd place · Gold' : 'Active player · Bronze'}</small></div>
                     <div style={{textAlign:'right'}}><strong>{Number(p.score).toLocaleString()} <small>PTS</small></strong><small style={{display:'block',color:'var(--muted,#aaa)'}}>{p.active_days} days · {p.chat_count} chats · {p.event_count} events</small></div>
@@ -922,7 +923,7 @@ export default function App() {
                 ))}
                 {weeklyActivity.length === 0 && <div className="empty-state">No activity recorded yet this week. Players will appear here as they visit, chat and join events.</div>}
               </div>
-              <p style={{color:'var(--muted,#aaa)',fontSize:13,marginTop:16}}>Weekly activity points: 10 per active day, 1 per chat message, and 5 per event joined. Top three receive gold backgrounds; everyone else on the board receives bronze backgrounds. No emblem graphics.</p>
+              <p style={{color:'var(--muted,#aaa)',fontSize:13,marginTop:16}}>Weekly activity points: 10 per active day, 1 per chat message, and 5 per event joined. Top three receive gold backgrounds and trophy emblems; everyone else on the board receives bronze backgrounds without emblems.</p>
             </section>
           )}
           {tab === 'management' && ['admin', 'owner'].includes(player.role || '') && (
