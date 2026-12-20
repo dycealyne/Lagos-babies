@@ -908,7 +908,7 @@ export default function App() {
           {tab === 'activity' && (
             <section className="admin-page">
               <div className="directory-heading">
-                <div><span className="section-kicker">WEEKLY COMMUNITY GIVEAWAY</span><h1>Most <em>active players</em></h1></div>
+                <div><span className="section-kicker">WEEKLY COMMUNITY GIVEAWAY</span><h1>Most <em>active players</em></h1><p>Ranked by the number of days players log in and successfully claim their daily points. The count resets every Monday.</p></div>
                 <div className="directory-count"><Activity size={18}/><b>{weeklyActivity.length}</b><span>ACTIVE THIS WEEK</span></div>
               </div>
               <div className="ranking-list">
@@ -918,10 +918,10 @@ export default function App() {
                     {i < 3 && <span aria-label={i === 0 ? 'First place emblem' : i === 1 ? 'Second place emblem' : 'Third place emblem'} title={i === 0 ? '1st place' : i === 1 ? '2nd place' : '3rd place'} style={{color:'#f4c95d',display:'inline-flex',alignItems:'center',marginRight:8}}><Trophy size={21} fill="currentColor" /></span>}
                     <div className="avatar rank-avatar">{p.avatar_url ? <img src={p.avatar_url}/> : initials(p.username)}</div>
                     <div className="rank-person"><b>{p.username}</b><small>{i === 0 ? '1st place · Gold' : i === 1 ? '2nd place · Gold' : i === 2 ? '3rd place · Gold' : 'Active player · Bronze'}</small></div>
-                    <div style={{textAlign:'right'}}><strong>{Number(p.score).toLocaleString()} <small>PTS</small></strong><small style={{display:'block',color:'var(--muted,#aaa)'}}>{p.active_days} days · {p.chat_count} chats · {p.event_count} events</small></div>
+                    <div style={{textAlign:'right'}}><strong>{Number(p.active_days).toLocaleString()} <small>DAYS</small></strong><small style={{display:'block',color:'var(--muted,#aaa)'}}>Login + daily claim</small></div>
                   </article>
                 ))}
-                {weeklyActivity.length === 0 && <div className="empty-state">No activity recorded yet this week. Players will appear here as they visit, chat and join events.</div>}
+                {weeklyActivity.length === 0 && <div className="empty-state">No successful daily claims recorded yet this week. Players appear here after logging in and claiming their daily points.</div>}
               </div>
             </section>
           )}
