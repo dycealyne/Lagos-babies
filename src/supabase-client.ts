@@ -91,7 +91,12 @@ export const api = {
       if (error) throw error;
       return { data: { players: (data || []).map(mapPlayer) } };
     }
-    if (path === '/api/activity') {\n      const { data, error } = await supabase.rpc('weekly_player_activity');\n      if (error) throw error;\n      return { data: { activity: data || [] } };\n    }\n    if (path === '/api/chat') {
+    if (path === '/api/activity') {
+      const { data, error } = await supabase.rpc('weekly_player_activity');
+      if (error) throw error;
+      return { data: { activity: data || [] } };
+    }
+    if (path === '/api/chat') {
       const { data, error } = await supabase.from('chat_messages')
         .select('id,user_id,text,created_at,players(username,avatar_url)')
         .order('created_at', { ascending: true }).limit(100);
