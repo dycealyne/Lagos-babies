@@ -908,7 +908,7 @@ export default function App() {
           {tab === 'activity' && (
             <section className="admin-page">
               <div className="directory-heading">
-                <div><span className="section-kicker">WEEKLY COMMUNITY GIVEAWAY</span><h1>Most <em>active players</em></h1><p>Activity is tracked automatically from daily visits, community chat and event participation. The leaderboard resets every Monday (UTC).</p></div>
+                <div><span className="section-kicker">WEEKLY COMMUNITY GIVEAWAY</span><h1>Most <em>active players</em></h1></div>
                 <div className="directory-count"><Activity size={18}/><b>{weeklyActivity.length}</b><span>ACTIVE THIS WEEK</span></div>
               </div>
               <div className="ranking-list">
@@ -923,7 +923,6 @@ export default function App() {
                 ))}
                 {weeklyActivity.length === 0 && <div className="empty-state">No activity recorded yet this week. Players will appear here as they visit, chat and join events.</div>}
               </div>
-              <p style={{color:'var(--muted,#aaa)',fontSize:13,marginTop:16}}>Weekly activity points: 10 per active day, 1 per chat message, and 5 per event joined. Top three receive gold backgrounds and trophy emblems; everyone else on the board receives bronze backgrounds without emblems.</p>
             </section>
           )}
           {tab === 'management' && ['admin', 'owner'].includes(player.role || '') && (
