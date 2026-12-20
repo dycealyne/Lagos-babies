@@ -110,6 +110,8 @@ export const api = {
     if (authError || !authData.user) throw new Error('Please sign in to continue.');
     const uid = authData.user.id;
     if (path === '/api/session') {
+      const { error: visitError } = await supabase.rpc('record_player_visit');
+      if (visitError) throw visitError;
       const { data, error } = await supabase.from('players').select('*').eq('id', uid).single();
       if (error) throw error;
       return { data: { player: mapPlayer(data) } };
