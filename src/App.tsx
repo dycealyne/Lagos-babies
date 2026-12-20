@@ -42,6 +42,7 @@ type Player = {
   role?: 'player' | 'admin' | 'owner';
   isSuspended?: boolean;
 };
+type ActivityRow = { player_id: string; username: string; avatar_url: string; score: number; active_days: number; chat_count: number; event_count: number; first_place: boolean };
 type ChatMessage = {
   id: string;
   userId: string;
@@ -116,8 +117,10 @@ export default function App() {
   const syncPlayerPoints = useCallback((points: number) => setPlayer(current => current ? { ...current, points } : current), []);
   const [players, setPlayers] = useState<Player[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [weeklyActivity, setWeeklyActivity] = useState<ActivityRow[]>([]);
   const [tab, setTab] = useState('home');
   const [menuOpen, setMenuOpen] = useState(false);
+  useEffect(() => { if (tab === 'activity' && user) api.get('/api/activity').then(r => setWeeklyActivity(r.data.activity || [])).catch(e => setNotice(e?.message || 'Could not load weekly activity.')); }, [tab, user]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
@@ -661,6 +664,7 @@ export default function App() {
             ['chat', 'Community chat', MessageCircle],
             ['players', 'All players', Users],
             ['ranks', 'Leaderboard', Trophy],
+            ['activity', 'Players activity', Activity],
             ['money-sender', 'Money Sender', WalletCards],
             ['appreciation', 'Appreciation', Heart],
             ['profile', 'My profile', UserRound],
@@ -712,7 +716,9 @@ export default function App() {
                     ? 'Player directory'
                     : tab === 'ranks'
                       ? 'Leaderboard'
-                      : tab === 'appreciation'
+                      : tab === 'activity'
+                        ? 'Weekly player activity'
+                        : tab === 'appreciation'
                         ? 'Appreciation'
                         : tab === 'admins'
                           ? 'Admin management'
@@ -897,6 +903,26 @@ export default function App() {
                 </article>
               </div>
               <div className="tribute-footer">TO THE PEOPLE WHO MAKE COMMUNITY MEAN SOMETHING <span>— THANK YOU.</span></div>
+            </section>
+          )}
+          {tab === 'activity' && (
+            <section className="admin-page">
+              <div className="directory-heading">
+                <div><span className="section-kicker">WEEKLY COMMUNITY GIVEAWAY</span><h1>Most <em>active players</em></h1><p>Activity is tracked automatically from daily visits, community chat and event participation. The leaderboard resets every Monday (UTC).</p></div>
+                <div className="directory-count"><Activity size={18}/><b>{weeklyActivity.length}</b><span>ACTIVE THIS WEEK</span></div>
+              </div>
+              <div className="ranking-list">
+                {weeklyActivity.map((p, i) => (
+                  <article key={p.player_id} className="rank-row" style={{background: i < 3 ? 'linear-gradient(100deg, rgba(212,175,55,.18), rgba(212,175,55,.05))' : 'linear-gradient(100deg, rgba(176,110,55,.20), rgba(176,110,55,.06))', border: '1px solid ' + (i < 3 ? 'rgba(226,190,75,.35)' : 'rgba(176,110,55,.35)'), borderRadius: 14, padding: '14px 18px', marginBottom: 10}}>
+                    <span className="rank-number">{String(i + 1).padStart(2, '0')}</span>
+                    <div className="avatar rank-avatar">{p.avatar_url ? <img src={p.avatar_url}/> : initials(p.username)}</div>
+                    <div className="rank-person"><b>{p.username}</b><small>{i === 0 ? '1st place · Gold' : i === 1 ? '2nd place · Gold' : i === 2 ? '3rd place · Gold' : 'Active player · Bronze'}</small></div>
+                    <div style={{textAlign:'right'}}><strong>{Number(p.score).toLocaleString()} <small>PTS</small></strong><small style={{display:'block',color:'var(--muted,#aaa)'}}>{p.active_days} days · {p.chat_count} chats · {p.event_count} events</small></div>
+                  </article>
+                ))}
+                {weeklyActivity.length === 0 && <div className="empty-state">No activity recorded yet this week. Players will appear here as they visit, chat and join events.</div>}
+              </div>
+              <p style={{color:'var(--muted,#aaa)',fontSize:13,marginTop:16}}>Weekly activity points: 10 per active day, 1 per chat message, and 5 per event joined. Top three receive gold backgrounds; everyone else on the board receives bronze backgrounds. No emblem graphics.</p>
             </section>
           )}
           {tab === 'management' && ['admin', 'owner'].includes(player.role || '') && (
