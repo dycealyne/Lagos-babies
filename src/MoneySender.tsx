@@ -13,7 +13,27 @@ function moneySenderDeviceId(): string {
   return id;
 }
 async function callMoneySender(body: Result): Promise<Result> {
-  const { data, error } = await supabase.functions.invoke('money-sender', { body: { ...body, deviceId: moneySenderDeviceId() } });
+  const requestBody = { ...body, deviceId: moneySenderDeviceId() };
+  const gateway = String(import.meta.env.VITE_MONEY_SENDER_GATEWAY || '').trim().replace(/\\/$/, '');
+  if (gateway) {
+    const [{ data: sessionData, error: sessionError }] = [await supabase.auth.getSession()];
+    if (sessionError || !sessionData.session?.access_token) throw new Error('Please sign in to Lagos Babies again.');
+    const apiKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || import.meta.env.VITE_SUPABASE_ANON_KEY;
+    if (!apiKey) throw new Error('Money Sender configuration is incomplete.');
+    const response = await fetch(gateway + '/money-sender', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer ' + sessionData.session.access_token,
+        'apikey': apiKey
+      },
+      body: JSON.stringify(requestBody)
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || data?.error) throw Object.assign(new Error(data.error || 'Money Sender service is unavailable.'), data);
+    return data || {};
+  }
+  const { data, error } = await supabase.functions.invoke('money-sender', { body: requestBody });
   if (error) {
     let payload: Result = {};
     try {
