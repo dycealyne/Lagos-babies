@@ -49,7 +49,7 @@ async function callMoneySender(body: Result): Promise<Result> {
 const statusLabel = (status: unknown) => {
   const value = String(status || '').toLowerCase();
   const labels: Record<string,string> = { completed:'Confirmed', succeeded:'Confirmed', success:'Confirmed', failed:'Failed', error:'Failed', pending:'Pending', queued:'Pending', running:'Pending', processing:'Pending', paused:'Paused', cancelled:'Cancelled', canceled:'Cancelled', unknown:'Uncertain', partial:'Partially completed', draft:'Draft', active:'Active' };
-  return labels[value] || (value ? value.replace(/[_-]+/g,' ').replace(/\\b\\w/g, c=>c.toUpperCase()) : 'Pending');
+  return labels[value] || (value ? value.replace(/[_-]+/g,' ').replace(/\b\w/g, c=>c.toUpperCase()) : 'Pending');
 };
 const statusClass = (status: unknown) => 'ms-status ms-status-'+String(status || 'pending').toLowerCase().replace(/[^a-z0-9]+/g,'-');
 const money = (value: unknown) => value == null ? '—' : '₦' + Number(value).toLocaleString('en-NG', { maximumFractionDigits: 0 });
