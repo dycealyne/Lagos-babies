@@ -163,11 +163,13 @@ export default function MoneySender() {
   async function runTransfer(id: string, pinValue: string, confirmMoneyGuard = false): Promise<'completed'|'needs_2fa'|'stopped'> {
     let outcome: 'completed'|'needs_2fa'|'stopped' = 'stopped';
     stopRunRef.current = false;
+    let confirmGuardOnNextRequest = confirmMoneyGuard;
     setTransferRunning(true);
     try {
       while (!stopRunRef.current) {
         try {
-          const result = await callMoneySender({ action:'process_transfer_chunk', transferId:id, pin:pinValue, ...(confirmMoneyGuard ? {confirmMoneyGuard:true} : {}) });
+          const result = await callMoneySender({ action:'process_transfer_chunk', transferId:id, pin:pinValue, ...(confirmGuardOnNextRequest ? {confirmMoneyGuard:true} : {}) });
+          confirmGuardOnNextRequest = false;
           const snapshot = await loadTransfer(id);
           if (result.requiresMoneyGuardConfirmation) {
             showNotice('progress', result.message || 'LagosLife requires a second confirmation. Review the amount and recipient, then click the confirmation button below.');
@@ -746,10 +748,10 @@ export default function MoneySender() {
               <div className="ms-progress-track"><div className="ms-progress-fill" style={{width:Math.min(100,Number(transferJob.confirmed_amount)/Number(transferJob.total_amount)*100)+'%'}}/></div>
               <div className="ms-progress-meta"><b>{Math.min(100,Math.round(Number(transferJob.confirmed_amount)/Number(transferJob.total_amount)*100))}%</b><span>{transferChunks.filter(chunk=>chunk.status==='succeeded').length} / {transferJob.chunk_count} chunks paid</span></div>
               <small className="ms-amount-help">{Number(transferJob.total_amount)>100000000000 ? 'Transfers above ₦100B are split into chunks of up to ₦100B, with the LagosLife cooldown between chunks.' : 'Transfers up to ₦100B are sent as one request.'}</small>
-              {transferJob.status==='running' && !transferRunning && (
+              {['running','failed'].includes(transferJob.status) && !transferRunning && (
                 <label className="ms-resume-pin">TRANSACTION PIN (IF REQUIRED)<input type="password" inputMode="numeric" maxLength={6} value={pin} onChange={e=>setPin(e.target.value.replace(/\D/g,'').slice(0,6))} placeholder="Enter PIN if required"/></label>
               )}
-              {transferJob.status==='running' && !transferRunning && transferChunks.some(chunk=>chunk.status==='pending' && chunk.provider_response?.code==='money_guard_confirm') && (
+              {['running','failed'].includes(transferJob.status) && !transferRunning && transferChunks.some(chunk=>(chunk.status==='pending' || chunk.status==='failed') && chunk.provider_response?.code==='money_guard_confirm') && (
                 <div className="ms-progress-actions">
                   <p className="ms-amount-help">LagosLife displayed: “Nobody can double your money. Gifts can't be undone.” No payment is recorded as confirmed yet. Check the recipient and amount above before continuing.</p>
                   <button type="button" className="primary-btn" onClick={()=>void runTransfer(transferJob.id,pin,true)} disabled={!!busy || transferRunning}>
