@@ -772,6 +772,12 @@ Deno.serve(async req => {
           return json({job:stoppedJob,status:stopStatus,done:true});
         }
         const next = (chunks || []).find((c:any)=>c.status==="pending");
+        if (next?.provider_response?.code === "money_guard_confirm" && input.confirmMoneyGuard !== true) {
+          return json({requiresMoneyGuardConfirmation:true,status:"awaiting_confirmation",job,chunks:chunks || [],message:"LagosLife asks you to confirm its safety warning. Review the recipient and amount, then press the confirmation button to send this same transfer."});
+        }
+        if (input.confirmMoneyGuard === true && next?.provider_response?.code !== "money_guard_confirm") {
+          return json({error:"There is no pending LagosLife safety confirmation for this transfer.",status:job.status},409);
+        }
         if (!next) {
           // Reconcile only from durable chunk rows. Never infer completion merely
           // because there is no pending chunk: a prior failure/cancellation or a
@@ -819,7 +825,8 @@ Deno.serve(async req => {
         if (lastLegacyError) throw lastLegacyError;
         const lastAttempt = Math.max(lastChunk?.attempted_at ? new Date(lastChunk.attempted_at).getTime() : 0,lastLegacy?.created_at ? new Date(lastLegacy.created_at).getTime() : 0);
         const elapsed = Date.now()-lastAttempt;
-        if (lastAttempt && elapsed < COOLDOWN_MS) {
+        const confirmingMoneyGuard = input.confirmMoneyGuard === true && next?.provider_response?.code === "money_guard_confirm";
+        if (!confirmingMoneyGuard && lastAttempt && elapsed < COOLDOWN_MS) {
           const retryIn = Math.ceil((COOLDOWN_MS-elapsed)/1000);
           return json({error:"Please wait before the next chunk is sent.",retryIn,status:"cooldown",job},429);
         }
@@ -931,8 +938,22 @@ Deno.serve(async req => {
         const isExplicitNoSendGuard = data?.code === "money_guard_confirm";
         const isPinSetupMismatch = data?.code === "pin_setup" && Boolean(pin);
         if (isPinSetupMismatch) data.error = "LagosLife rejected the PIN sent by Money Sender and still reports PIN setup required. Your PIN was supplied to the provider; do not reset it or keep retrying. This failed chunk was not confirmed.";
-        // LagosLife returns this explicit confirmation warning before sending; it is a retryable refusal, not an uncertain payment.
-        const finalStatus = isExplicitNoSendGuard ? "failed" : uncertainProviderStatus(res.status) ? "unknown" : "failed";
+        // This provider response is a pre-send safety gate. Keep the same chunk pending
+        // and require a fresh, deliberate user click before repeating its exact request.
+        if (isExplicitNoSendGuard) {
+          await checkDbWrite(supabase.from("money_sender_transfer_chunks")
+            .update({status:"pending",provider_response:data,updated_at:new Date().toISOString()})
+            .eq("id",next.id).eq("status","processing"));
+          const { data: waitingJob, error: waitingJobError } = await supabase.from("money_sender_transfer_jobs")
+            .update({status:"running",confirmed_amount:String(confirmedFromDurableChunks),updated_at:new Date().toISOString()})
+            .eq("id",jobId).eq("user_id",uid).select("*").single();
+          if (waitingJobError) throw waitingJobError;
+          const { data: waitingChunks, error: waitingChunksError } = await supabase.from("money_sender_transfer_chunks")
+            .select("id,chunk_index,amount,status,attempted_at,completed_at,provider_response").eq("job_id",jobId).order("chunk_index");
+          if (waitingChunksError) throw waitingChunksError;
+          return json({requiresMoneyGuardConfirmation:true,status:"awaiting_confirmation",job:waitingJob,chunks:waitingChunks || [],message:"LagosLife requires you to confirm its safety warning. Press the confirmation button only if you still want to send this exact amount to this recipient."});
+        }
+        const finalStatus = uncertainProviderStatus(res.status) ? "unknown" : "failed";
         const { error: failedChunkError } = await supabase.from("money_sender_transfer_chunks")
           .update({status:finalStatus,provider_response:data,updated_at:new Date().toISOString()}).eq("id",next.id);
         if (failedChunkError) throw failedChunkError;
