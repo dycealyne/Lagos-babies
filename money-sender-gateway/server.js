@@ -10,6 +10,7 @@ const ALLOWED_ORIGINS = new Set([
 ]);
 
 const server = http.createServer(async (req, res) => {
+  const pathname = new URL(req.url || '/', 'http://localhost').pathname.replace(/\\/+$/, '') || '/';
   const origin = req.headers.origin || '';
   if (origin && !ALLOWED_ORIGINS.has(origin)) {
     res.writeHead(403, { 'content-type': 'application/json', 'cache-control': 'no-store' });
@@ -28,11 +29,11 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(204);
     return res.end();
   }
-  if (req.method === 'GET' && req.url === '/health') {
+  if (req.method === 'GET' && pathname === '/health') {
     res.writeHead(200, { 'content-type': 'application/json' });
     return res.end(JSON.stringify({ ok: true, service: 'lagos-babies-money-sender-gateway' }));
   }
-  if (req.method !== 'POST' || req.url !== '/money-sender') {
+  if (req.method !== 'POST' || pathname !== '/money-sender') {
     res.writeHead(404, { 'content-type': 'application/json' });
     return res.end(JSON.stringify({ error: 'Not found.' }));
   }
