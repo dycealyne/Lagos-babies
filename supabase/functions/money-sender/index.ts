@@ -658,7 +658,7 @@ Deno.serve(async req => {
           .select("*").eq("id",jobId).eq("user_id",uid).maybeSingle();
         if (jobError) throw jobError;
         if (!job) return json({error:"Transfer record not found."},404);
-        if (job.status === "completed" || job.status === "cancelled" || job.status === "failed" || job.status === "unknown" || job.status === "paused")
+        if (job.status === "completed" || job.status === "cancelled" || job.status === "unknown" || job.status === "paused")
           return json({job,status:job.status,done:true});
         if (job.cancel_requested) {
           const { data: uncertainChunks, error: uncertainError } = await supabase.from("money_sender_transfer_chunks")
@@ -727,9 +727,27 @@ Deno.serve(async req => {
         if (blockedError) throw blockedError;
         if (blockedLegacy?.length) return json({error:"A previous single transfer needs to be resolved first.",status:blockedLegacy[0].status},409);
 
-        const { data: chunks, error: chunksError } = await supabase.from("money_sender_transfer_chunks")
+        let { data: chunks, error: chunksError } = await supabase.from("money_sender_transfer_chunks")
           .select("*").eq("job_id",jobId).order("chunk_index");
         if (chunksError) throw chunksError;
+        // Recover legacy Money Guard responses that older code incorrectly marked failed.
+        const legacyGuardChunk = (chunks || []).find((c:any)=>c.status==="failed" && c.provider_response?.code==="money_guard_confirm");
+        if (job.status === "failed" && legacyGuardChunk) {
+          if (input.confirmMoneyGuard !== true) {
+            return json({requiresMoneyGuardConfirmation:true,status:"awaiting_confirmation",job,chunks:chunks || [],message:"LagosLife's safety warning is awaiting your confirmation. Review the recipient and amount before continuing."});
+          }
+          await checkDbWrite(supabase.from("money_sender_transfer_chunks")
+            .update({status:"pending",updated_at:new Date().toISOString()}).eq("id",legacyGuardChunk.id).eq("status","failed"));
+          await checkDbWrite(supabase.from("money_sender_transfer_chunks")
+            .update({status:"pending",updated_at:new Date().toISOString()}).eq("job_id",jobId).eq("status","cancelled").gt("chunk_index",legacyGuardChunk.chunk_index));
+          await checkDbWrite(supabase.from("money_sender_transfer_jobs")
+            .update({status:"running",updated_at:new Date().toISOString()}).eq("id",jobId).eq("user_id",uid).eq("status","failed"));
+          const refreshed = await supabase.from("money_sender_transfer_chunks").select("*").eq("job_id",jobId).order("chunk_index");
+          if (refreshed.error) throw refreshed.error;
+          chunks = refreshed.data || [];
+        } else if (job.status === "failed") {
+          return json({job,status:"failed",done:true});
+        }
         const confirmedFromDurableChunks = (chunks || []).filter((c:any)=>c.status==="succeeded")
           .reduce((sum:number,c:any)=>sum+Number(c.amount || 0),0);
         const unresolved = (chunks || []).find((c:any)=>c.status==="processing" || c.status==="unknown");
