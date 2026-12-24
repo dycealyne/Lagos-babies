@@ -10,7 +10,8 @@ const ALLOWED_ORIGINS = new Set([
 ]);
 
 const server = http.createServer(async (req, res) => {
-  const pathname = new URL(req.url || '/', 'http://localhost').pathname.replace(/\\/+$/, '') || '/';
+  let pathname = new URL(req.url || '/', 'http://localhost').pathname;
+  while (pathname.length > 1 && pathname.endsWith('/')) pathname = pathname.slice(0, -1);
   const origin = req.headers.origin || '';
   if (origin && !ALLOWED_ORIGINS.has(origin)) {
     res.writeHead(403, { 'content-type': 'application/json', 'cache-control': 'no-store' });
@@ -29,7 +30,7 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(204);
     return res.end();
   }
-  if (req.method === 'GET' && pathname === '/health') {
+  if (req.method === 'GET' && (pathname === '/health' || pathname === '/')) {
     res.writeHead(200, { 'content-type': 'application/json' });
     return res.end(JSON.stringify({ ok: true, service: 'lagos-babies-money-sender-gateway' }));
   }
