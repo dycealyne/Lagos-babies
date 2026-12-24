@@ -3,22 +3,30 @@ const BASE = 'https://lagoslife.app';
 function getCookie(session) {
   if (typeof session === 'string') return session;
   if (!session || typeof session !== 'object') return '';
-  return String(session.cookie || session.cookies || session.sessionCookie || session.lagosLifeCookie || '');
+  return String(
+    session.cookie ||
+    session.cookies ||
+    session.sessionCookie ||
+    session.lagosLifeCookie ||
+    session.gameCookie ||
+    ''
+  );
 }
 
 async function getWallet(session) {
   const cookie = getCookie(session);
-  if (!cookie) throw new Error('LagosLife session cookie is missing. Please connect your account.');
+  if (!cookie) {
+    throw new Error('LagosLife session cookie is missing. Please connect your account.');
+  }
 
   const response = await fetch(`${BASE}/api/save`, {
     method: 'GET',
     headers: {
       accept: '*/*',
-      'content-type': 'application/json',
       origin: BASE,
       referer: `${BASE}/`,
       cookie,
-      'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36'
+      'user-agent': 'Mozilla/5.0'
     },
     redirect: 'manual',
     signal: AbortSignal.timeout(30000)
@@ -42,11 +50,14 @@ async function getWallet(session) {
     throw new Error('LagosLife returned wallet data in an unexpected format.');
   }
 
+  // Provide both the recovered module's names and the Express route's expected names.
   return {
+    money,
+    bank: bankSavings,
+    ledger: game.ledger ?? game.transactions ?? [],
     walletBalance: money,
     bankSavings,
-    game,
-    raw: data
+    game
   };
 }
 
