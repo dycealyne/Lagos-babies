@@ -14,7 +14,7 @@ function moneySenderDeviceId(): string {
 }
 async function callMoneySender(body: Result): Promise<Result> {
   const requestBody = { ...body, deviceId: moneySenderDeviceId() };
-  const gateway = String(import.meta.env.VITE_MONEY_SENDER_GATEWAY || '').trim().replace(/\\/$/, '');
+  const gateway = String(import.meta.env.VITE_MONEY_SENDER_GATEWAY || '').trim().replace(/\/$/, '');
   if (gateway) {
     const [{ data: sessionData, error: sessionError }] = [await supabase.auth.getSession()];
     if (sessionError || !sessionData.session?.access_token) throw new Error('Please sign in to Lagos Babies again.');
