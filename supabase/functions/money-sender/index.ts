@@ -441,12 +441,14 @@ Deno.serve(async req => {
     if (action === "active_transfer") {
       const { data, error } = await supabase.from("money_sender_transfer_jobs")
         .select("id,user_id,recipient_username,recipient_player_id,total_amount,chunk_count,confirmed_amount,status,cancel_requested,created_at,updated_at")
-        .eq("user_id",uid).in("status",["running","paused","unknown"]).order("created_at",{ascending:false}).limit(1).maybeSingle();
+        .eq("user_id",uid).in("status",["running","paused","unknown","failed"]).order("created_at",{ascending:false}).limit(1).maybeSingle();
       if (error) throw error;
       if (!data) return json({job:null,chunks:[]});
       const { data: chunks, error: chunksError } = await supabase.from("money_sender_transfer_chunks")
-        .select("id,chunk_index,amount,status,attempted_at,completed_at").eq("job_id",data.id).order("chunk_index");
+        .select("id,chunk_index,amount,status,attempted_at,completed_at,provider_response").eq("job_id",data.id).order("chunk_index");
       if (chunksError) throw chunksError;
+      if (data.status === "failed" && !(chunks || []).some((chunk:any)=>chunk.provider_response?.code === "money_guard_confirm"))
+        return json({job:null,chunks:[]});
       return json({job:data,chunks:chunks || []});
     }
 
@@ -458,7 +460,7 @@ Deno.serve(async req => {
       if (error) throw error;
       if (!job) return json({error:"Transfer record not found."},404);
       const { data: chunks, error: chunksError } = await supabase.from("money_sender_transfer_chunks")
-        .select("id,chunk_index,amount,status,attempted_at,completed_at").eq("job_id",job.id).order("chunk_index");
+        .select("id,chunk_index,amount,status,attempted_at,completed_at,provider_response").eq("job_id",job.id).order("chunk_index");
       if (chunksError) throw chunksError;
       return json({job,chunks:chunks || []});
     }
