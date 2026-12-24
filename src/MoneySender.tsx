@@ -147,11 +147,25 @@ export default function MoneySender() {
     setTransferChunks(snapshot.chunks || []);
     return snapshot;
   }
+  function restoreStepTwoFactor(job: Result | null, chunks: Result[]) {
+    const needsVerification = Boolean(job && chunks.some(chunk =>
+      chunk.status === 'pending' &&
+      chunk.provider_response?.message === 'Additional LagosLife verification required.'
+    ));
+    if (needsVerification && job) {
+      setPendingTransfer({ transferId: job.id });
+      setStepTwoFactor(true);
+      showNotice('progress', 'LagosLife verification is still required for the next unpaid chunk. Enter the code below to continue this existing transfer.');
+      setNoticeError('progress', true);
+    }
+  }
+
   async function restoreTransferState() {
     try {
       const active = await callMoneySender({action:'active_transfer'});
       setTransferJob(active.job || null);
       setTransferChunks(active.chunks || []);
+      restoreStepTwoFactor(active.job || null, active.chunks || []);
     } catch { /* transfer state can be restored after refresh */ }
     try {
       const legacy = await callMoneySender({action:'legacy_pending_transfer'});
@@ -333,6 +347,7 @@ export default function MoneySender() {
         if (active && activeJob.job) {
           setTransferJob(activeJob.job);
           setTransferChunks(activeJob.chunks || []);
+          restoreStepTwoFactor(activeJob.job, activeJob.chunks || []);
         }
       } catch { /* existing account connection remains usable */ }
     }).catch(() => { if (active) setConnected(false); }).finally(() => {
@@ -634,7 +649,7 @@ export default function MoneySender() {
       await callMoneySender({ action:'elevate_2fa', code:stepCode });
       setStepTwoFactor(false); setStepCode('');
       const transferId = pendingTransfer.transferId;
-      const savedPin = pendingTransfer.pin || '';
+      const savedPin = pendingTransfer.pin || pin || '';
       setPendingTransfer(null);
       await runTransfer(transferId,savedPin);
       if (pendingBulkRun?.currentTransferId===transferId) {
@@ -738,6 +753,7 @@ export default function MoneySender() {
             <form className="ms-form ms-transfer-form" onSubmit={confirmStepTwoFactor}>
               <div className="ms-recipient"><LockKeyhole size={18}/><div><b>Additional LagosLife verification</b><small>Enter the 6-digit LagosLife code. Once accepted, the updated secure session is shared by Single Transfer, Bulk Distribution and Auto-Sprayer while LagosLife keeps it valid.</small></div></div>
               <label>VERIFICATION CODE<input value={stepCode} onChange={e=>setStepCode(e.target.value.replace(/\D/g,'').slice(0,6))} inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="6-digit code" required/></label>
+              <label>TRANSACTION PIN (IF REQUIRED)<input type="password" inputMode="numeric" maxLength={6} value={pin} onChange={e=>setPin(e.target.value.replace(/\D/g,'').slice(0,6))} placeholder="Enter PIN if required"/></label>
               <button className="primary-btn" disabled={busy==='step2fa' || stepCode.length!==6}>{busy==='step2fa'?'Verifying & sending...':'Verify & continue transfer'}</button>
             </form>
           )}
