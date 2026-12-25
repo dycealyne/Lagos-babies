@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { auth, api, ws, supabase } from './supabase-client';
 import EventsPage from './EventsPage';
-import MoneySender from './MoneySender';
 import {
   Activity,
   Award,
@@ -742,7 +741,15 @@ export default function App() {
           </div>
         </header>
         <div className="page-content">
-          {tab === 'money-sender' && <MoneySender />}
+          {tab === 'money-sender' && (
+            <section className="money-sender-coming-soon">
+              <div className="money-sender-coming-soon-icon"><WalletCards size={30} /></div>
+              <span className="money-sender-coming-soon-label">COMING SOON</span>
+              <h1>Money Sender</h1>
+              <p>We’re completing and carefully testing the full Money Sender before reopening it.</p>
+              <small>Temporarily unavailable to all players. No transfers can be started here yet.</small>
+            </section>
+          )}
           {tab === 'home' && (
             <>
               <section className="hero-card">
