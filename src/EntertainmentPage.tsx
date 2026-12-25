@@ -56,6 +56,7 @@ export default function EntertainmentPage() {
   const [showLeaderboard, setShowLeaderboard] = useState(false);
   const [remainingByGame, setRemainingByGame] = useState<Record<string, number>>({ quiz: ROUND_SECONDS, social: ROUND_SECONDS, puzzle: ROUND_SECONDS, fun: ROUND_SECONDS });
   const [roundEndedByGame, setRoundEndedByGame] = useState<Record<string, boolean>>({});
+  const [startedByGame, setStartedByGame] = useState<Record<string, boolean>>({});
   const [currentPoints, setCurrentPoints] = useState<Record<string, number>>({ quiz: 0, social: 0, puzzle: 0, fun: 0 });
   const currentPointsRef = useRef(currentPoints);
   const [bestScores, setBestScores] = useState<Record<string, number>>({});
@@ -136,6 +137,7 @@ export default function EntertainmentPage() {
           const parsed = JSON.parse(saved);
           if (parsed.remainingByGame) setRemainingByGame(previous => ({ ...previous, ...parsed.remainingByGame }));
           if (parsed.roundEndedByGame) setRoundEndedByGame(parsed.roundEndedByGame);
+          if (parsed.startedByGame) setStartedByGame(parsed.startedByGame);
           if (parsed.currentPoints) setCurrentPoints(previous => ({ ...previous, ...parsed.currentPoints }));
         }
       } catch { /* A fresh round is used if saved browser data is unavailable. */ }
@@ -146,9 +148,9 @@ export default function EntertainmentPage() {
   useEffect(() => {
     if (!timerReady || !timerStorageKey) return;
     try {
-      window.localStorage.setItem(timerStorageKey, JSON.stringify({ remainingByGame, roundEndedByGame, currentPoints }));
+      window.localStorage.setItem(timerStorageKey, JSON.stringify({ remainingByGame, roundEndedByGame, startedByGame, currentPoints }));
     } catch { /* Scores still save to the account when a round ends. */ }
-  }, [timerReady, timerStorageKey, remainingByGame, roundEndedByGame, currentPoints]);
+  }, [timerReady, timerStorageKey, remainingByGame, roundEndedByGame, startedByGame, currentPoints]);
   useEffect(() => {
     let active = true;
     refreshScoreboards().catch((error: any) => setScoreNotice(error?.message || 'Scoreboards could not load.'))
@@ -157,7 +159,7 @@ export default function EntertainmentPage() {
   }, []);
   useEffect(() => {
     const remaining = remainingByGame[game] ?? ROUND_SECONDS;
-    if (!timerReady || roundEndedByGame[game] || remaining <= 0) return;
+    if (!timerReady || !startedByGame[game] || roundEndedByGame[game] || remaining <= 0) return;
     const timer = window.setInterval(() => {
       const next = Math.max(0, remaining - 1);
       setRemainingByGame(previous => ({ ...previous, [game]: next }));
@@ -168,16 +170,19 @@ export default function EntertainmentPage() {
       }
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [game, roundEndedByGame[game], remainingByGame[game], timerReady]);
+  }, [game, roundEndedByGame[game], remainingByGame[game], startedByGame[game], timerReady]);
   const awardPoints = (gameId: string, amount: number) => {
     if (roundEndedByGame[gameId]) return;
     setCurrentPoints(previous => ({ ...previous, [gameId]: (previous[gameId] || 0) + amount }));
   };
-  const startNewRound = () => {
-    setCurrentPoints(previous => ({ ...previous, [game]: 0 }));
-    if (game === 'quiz') setScore(0);
-    setRemainingByGame(previous => ({ ...previous, [game]: ROUND_SECONDS }));
-    setRoundEndedByGame(previous => ({ ...previous, [game]: false }));
+  const startRound = () => {
+    if (roundEndedByGame[game] || (remainingByGame[game] ?? ROUND_SECONDS) <= 0) {
+      setCurrentPoints(previous => ({ ...previous, [game]: 0 }));
+      if (game === 'quiz') setScore(0);
+      setRemainingByGame(previous => ({ ...previous, [game]: ROUND_SECONDS }));
+      setRoundEndedByGame(previous => ({ ...previous, [game]: false }));
+    }
+    setStartedByGame(previous => ({ ...previous, [game]: true }));
   };
   const formatTime = (seconds: number) => String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(seconds % 60).padStart(2, '0');
   const tabs = [
@@ -220,6 +225,7 @@ export default function EntertainmentPage() {
       <div className="round-clock"><Clock3 size={18}/><span><small>TIME LEFT</small><b>{formatTime(remainingByGame[game] ?? ROUND_SECONDS)}</b></span></div>
       <div className="round-stat"><small>ROUND SCORE</small><b>{currentPoints[game] || 0}</b></div>
       <div className="round-stat"><small>YOUR BEST</small><b>{bestScores[game] || 0}</b></div>
+      {!startedByGame[game] && !roundEndedByGame[game] && <button className="round-start-button" onClick={startRound}>Start game <ChevronRight size={15}/></button>}
       {scoreNotice && <span className="score-save-note" role="status">{scoreNotice}</span>}
     </div>}
     {showLeaderboard && <section className="game-leaderboard">
@@ -229,8 +235,8 @@ export default function EntertainmentPage() {
         ? <div className="leaderboard-empty"><Trophy size={25}/><b>No scores yet</b><span>Be the first player to set a best score in {gameNames[leaderboardGame]}.</span></div>
         : <div className="leaderboard-list">{leaderboard.filter(row => row.game_id === leaderboardGame).sort((a,b) => b.best_score-a.best_score).map((row,index) => <article className="leaderboard-row" key={row.user_id}><span className="leaderboard-position">{String(index+1).padStart(2,'0')}</span><span className="leaderboard-crown">{index===0 ? <Crown size={18}/> : <Trophy size={16}/>}</span><b>{row.username}</b><strong>{row.best_score.toLocaleString()} <small>PTS</small></strong></article>)}</div>}
     </section>}
-    {!showLeaderboard && roundEndedByGame[game] && <div className="game-round-ended"><Trophy size={24}/><b>Time's up!</b><span>Your {gameNames[game]} round is complete. Your score has been saved as a personal best if it beat your previous record.</span><button onClick={startNewRound}>Start another 5-minute round</button></div>}
-    {!showLeaderboard && game === 'quiz' && <div className={'entertainment-panel' + (roundEndedByGame.quiz ? ' round-ended' : '')}>
+    {!showLeaderboard && roundEndedByGame[game] && <div className="game-round-ended"><Trophy size={24}/><b>Time's up!</b><span>Your {gameNames[game]} round is complete. Your score has been saved as a personal best if it beat your previous record.</span><button onClick={startRound}>Start another 5-minute round</button></div>}
+    {!showLeaderboard && startedByGame.quiz && game === 'quiz' && <div className={'entertainment-panel' + (roundEndedByGame.quiz ? ' round-ended' : '')}>
       <div className="game-panel-heading"><div><span className="entertainment-kicker">QUICK-FIRE KNOWLEDGE</span><h2>Quiz <em>Battle</em></h2><p>Pick an answer, build your streak and beat your personal best.</p></div><div className="game-score"><small>YOUR SCORE</small><b>{score}</b></div></div>
       <div className="quiz-meta"><span>{quiz.category}</span><span>QUESTION {round}</span></div>
       <h3 className="quiz-question">{quiz.question}</h3>
@@ -238,17 +244,17 @@ export default function EntertainmentPage() {
       {answer !== null && <div className={'answer-feedback ' + (answer === quiz.correct ? 'good' : 'try-again')}><b>{answer === quiz.correct ? 'Correct. Nice one!' : 'Not quite — keep going.'}</b><span>{quiz.fact}</span><button onClick={nextQuestion}>Next question <ChevronRight size={15}/></button></div>}
       <div className="game-footnote"><Trophy size={14}/> Your score is for this play session only.</div>
     </div>}
-    {!showLeaderboard && game === 'social' && <div className={'entertainment-panel' + (roundEndedByGame.social ? ' round-ended' : '')}>
+    {!showLeaderboard && startedByGame.social && game === 'social' && <div className={'entertainment-panel' + (roundEndedByGame.social ? ' round-ended' : '')}>
       <div className="game-panel-heading"><div><span className="entertainment-kicker">GET THE CONVERSATION GOING</span><h2>Truth, Dare <em>& Choices</em></h2><p>Keep it friendly. Everyone can skip a prompt they don't like.</p></div><div className="game-score"><small>PROMPT</small><b>{cardIndex+1}</b></div></div>
       <div className="truth-toggle"><button className={truthOrDare === 'truth' ? 'active' : ''} onClick={() => setTruthOrDare('truth')}>Truth</button><button className={truthOrDare === 'dare' ? 'active' : ''} onClick={() => setTruthOrDare('dare')}>Dare</button></div>
       <div className="prompt-card"><span>{truthOrDare === 'truth' ? '✦ A LITTLE HONESTY' : '✦ YOUR FRIENDLY CHALLENGE'}</span><p>{(truthOrDare === 'truth' ? truth : dare)[cardIndex % (truthOrDare === 'truth' ? truth.length : dare.length)]}</p><button onClick={() => { setCardIndex(v => v+1); setPromptCompleted(false); }}>Another prompt <RefreshCw size={15}/></button><button className="prompt-complete" disabled={promptCompleted || roundEndedByGame.social} onClick={() => { setPromptCompleted(true); awardPoints('social', 5); }}>{promptCompleted ? 'Completed · +5 pts' : 'I completed this prompt · +5 pts'}</button></div>
       <div className="choice-card"><span className="entertainment-kicker">WOULD YOU RATHER?</span><h3>{choices[choiceIndex % choices.length][0]} <i>OR</i> {choices[choiceIndex % choices.length][1]}?</h3><div>{choices[choiceIndex % choices.length].map((v,i)=><button key={v} className={selectedChoice === i ? 'selected' : ''} onClick={() => { if (selectedChoice === null && !roundEndedByGame.social) awardPoints('social', 2); setSelectedChoice(i); }}>{v}</button>)}</div><small>{selectedChoice === null ? 'Choose your side — just for fun.' : 'You picked option ' + (selectedChoice + 1) + '. Share your choice with the room!'}</small><button className="choice-next" onClick={() => {setChoiceIndex(v=>v+1);setSelectedChoice(null);}}>Next choice <ChevronRight size={15}/></button></div>
     </div>}
-    {!showLeaderboard && game === 'puzzle' && <div className={'entertainment-panel' + (roundEndedByGame.puzzle ? ' round-ended' : '')}>
+    {!showLeaderboard && startedByGame.puzzle && game === 'puzzle' && <div className={'entertainment-panel' + (roundEndedByGame.puzzle ? ' round-ended' : '')}>
       <div className="game-panel-heading"><div><span className="entertainment-kicker">GIVE YOUR BRAIN A WORKOUT</span><h2>Word & <em>Puzzle Arena</em></h2><p>Riddles, clues and quick brain teasers.</p></div><div className="game-score"><small>PUZZLE</small><b>{puzzleIndex+1}</b></div></div>
       <div className="puzzle-card"><div className="puzzle-icon"><CircleHelp size={25}/></div><span className="entertainment-kicker">RIDDLE ME THIS</span><h3>{puzzle.q}</h3><form onSubmit={e=>{e.preventDefault();submitPuzzle();}}><input value={puzzleAnswer} onChange={e=>{setPuzzleAnswer(e.target.value);setPuzzleFeedback(null);setPuzzleSolved(false);}} placeholder="Type your answer..." aria-label="Puzzle answer"/><button type="submit">Check answer</button></form>{showHint && <p className="puzzle-hint">Hint: {puzzle.hint}</p>}{puzzleFeedback === 'correct' && <div className="puzzle-success"><Check size={16}/> That's it! You solved the riddle.</div>}{puzzleFeedback === 'wrong' && <div className="puzzle-error" role="status">Not quite. That's not the answer — try again or use a hint.</div>}{puzzleFeedback === 'empty' && <div className="puzzle-error" role="status">Please type an answer first.</div>}{!puzzleSolved && <button className="puzzle-hint-btn" onClick={()=>setShowHint(true)}>Need a hint?</button>}<button className="puzzle-next" onClick={nextPuzzle}>Next riddle <ChevronRight size={15}/></button></div>
     </div>}
-    {!showLeaderboard && game === 'fun' && <div className={'entertainment-panel' + (roundEndedByGame.fun ? ' round-ended' : '')}>
+    {!showLeaderboard && startedByGame.fun && game === 'fun' && <div className={'entertainment-panel' + (roundEndedByGame.fun ? ' round-ended' : '')}>
       <div className="game-panel-heading"><div><span className="entertainment-kicker">THE COMMUNITY DECIDES</span><h2>Community <em>Fun Zone</em></h2><p>Quick polls, player challenges and good vibes.</p></div><div className="game-score"><small>YOUR VOTE</small><b>{pollVote === null ? '—' : '✓'}</b></div></div>
       <div className="fun-grid">
         <div className="poll-card"><span className="entertainment-kicker">COMMUNITY POLL</span><h3>{poll.q}</h3>{poll.opts.map((v,i)=><button key={v} className={pollVote === i ? 'voted' : ''} disabled={pollVote !== null} onClick={()=>votePoll(i)}>{v}{pollVote === i && <Check size={15}/>}</button>)}{pollVote !== null && <small>Vote saved on this device for this session.</small>}<button className="poll-next" onClick={()=>{setPollIndex(v=>v+1);setPollVote(null);}}>Next poll <ChevronRight size={14}/></button></div>
