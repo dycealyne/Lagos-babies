@@ -912,22 +912,26 @@ export default function App() {
             </section>
           )}
           {tab === 'activity' && (
-            <section className="admin-page">
-              <div className="directory-heading">
-                <div><span className="section-kicker">WEEKLY COMMUNITY GIVEAWAY</span><h1>Most <em>active players</em></h1></div>
-                <div className="directory-count"><Activity size={18}/><b>{weeklyActivity.length}</b><span>ACTIVE THIS WEEK</span></div>
+            <section className="admin-page weekly-active-page">
+              <div className="weekly-active-heading">
+                <div className="weekly-active-title">
+                  <span className="weekly-active-kicker"><Trophy size={14}/> WEEKLY COMMUNITY SPOTLIGHT</span>
+                  <h1>Top <em>Active</em></h1>
+                  <p>Celebrating the players bringing the community to life.</p>
+                </div>
+                <div className="weekly-active-total"><span>PLAYERS</span><b>{weeklyActivity.length.toString().padStart(2, '0')}</b><small>THIS WEEK</small></div>
               </div>
-              <div className="ranking-list">
+              <div className="weekly-active-list">
                 {weeklyActivity.map((p, i) => (
-                  <article key={p.player_id} className="rank-row" style={{background: i < 3 ? 'linear-gradient(100deg, rgba(212,175,55,.18), rgba(212,175,55,.05))' : 'linear-gradient(100deg, rgba(176,110,55,.20), rgba(176,110,55,.06))', border: '1px solid ' + (i < 3 ? 'rgba(226,190,75,.35)' : 'rgba(176,110,55,.35)'), borderRadius: 14, padding: '14px 18px', marginBottom: 10}}>
-                    <span className="rank-number">{String(i + 1).padStart(2, '0')}</span>
-                    {i < 3 && <span className={`weekly-winner-emblem weekly-winner-${i + 1}`} role="img" aria-label={i === 0 ? 'First place gold medal' : i === 1 ? 'Second place silver medal' : 'Third place bronze medal'} title={i === 0 ? '🥇 1st place' : i === 1 ? '🥈 2nd place' : '🥉 3rd place'}>{i === 0 ? '🥇' : i === 1 ? '🥈' : '🥉'}</span>}
-                    <div className="avatar rank-avatar">{p.avatar_url ? <img src={p.avatar_url}/> : initials(p.username)}</div>
-                    <div className="rank-person"><b>{p.username}</b><small>{i === 0 ? '1st place · Gold' : i === 1 ? '2nd place · Gold' : i === 2 ? '3rd place · Gold' : 'Active player · Bronze'}</small></div>
-                    <div style={{textAlign:'right'}}><strong>{Number(p.score ?? p.active_days).toLocaleString()} <small>RATING</small></strong></div>
+                  <article key={p.player_id} className={`weekly-active-row weekly-place-${i + 1}`}>
+                    <span className="weekly-active-number">{String(i + 1).padStart(2, '0')}</span>
+                    {i < 3 && <span className={`weekly-active-medal weekly-medal-${i + 1}`} role="img" aria-label={i === 0 ? 'First place' : i === 1 ? 'Second place' : 'Third place'}>{i === 0 ? '♛' : i === 1 ? '✦' : '✧'}</span>}
+                    <div className="weekly-active-avatar">{p.avatar_url ? <img src={p.avatar_url} alt="" /> : initials(p.username)}</div>
+                    <div className="weekly-active-player"><b>{p.username}</b><small>{i === 0 ? 'WEEKLY CHAMPION' : i === 1 ? 'RUNNER UP' : i === 2 ? 'THIRD PLACE' : 'COMMUNITY PLAYER'}</small></div>
+                    <div className="weekly-active-rating"><b>{Number(p.score ?? p.active_days).toLocaleString()}</b><small>RATING</small></div>
                   </article>
                 ))}
-                {weeklyActivity.length === 0 && <div className="empty-state">No activity recorded for this week yet.</div>}
+                {weeklyActivity.length === 0 && <div className="weekly-active-empty"><Trophy size={28}/><b>The spotlight is waiting</b><span>Player activity will appear here as the week unfolds.</span></div>}
               </div>
             </section>
           )}
