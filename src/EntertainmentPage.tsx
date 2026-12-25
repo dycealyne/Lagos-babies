@@ -163,7 +163,7 @@ const challenges = ['Post your best Lagos-style caption for a random photo.', 'S
 
 type GameScoreRow = { game_id: string; best_score: number; user_id: string; username?: string };
 const gameNames: Record<string, string> = { quiz: 'Quiz Battle', social: 'Truth or Dare', puzzle: 'Word & Puzzles', fun: 'Community Fun' };
-const ROUND_SECONDS = 5 * 60;
+const ROUND_SECONDS = 2 * 60;
 
 export default function EntertainmentPage() {
   const [game, setGame] = useState('quiz');
