@@ -255,7 +255,16 @@ export default function EntertainmentPage() {
         const saved = window.localStorage.getItem(key);
         if (saved) {
           const parsed = JSON.parse(saved);
-          if (parsed.remainingByGame) setRemainingByGame(previous => ({ ...previous, ...parsed.remainingByGame }));
+          if (parsed.remainingByGame) {
+            const restoredRemaining = { ...parsed.remainingByGame };
+            for (const gameId of ['quiz', 'social', 'puzzle', 'fun']) {
+              const savedSeconds = Number(restoredRemaining[gameId]);
+              restoredRemaining[gameId] = Number.isFinite(savedSeconds)
+                ? Math.min(ROUND_SECONDS, Math.max(0, savedSeconds))
+                : ROUND_SECONDS;
+            }
+            setRemainingByGame(previous => ({ ...previous, ...restoredRemaining }));
+          }
           if (parsed.roundEndedByGame) setRoundEndedByGame(parsed.roundEndedByGame);
           if (parsed.startedByGame) setStartedByGame(parsed.startedByGame);
           if (parsed.currentPoints) setCurrentPoints(previous => ({ ...previous, ...parsed.currentPoints }));
