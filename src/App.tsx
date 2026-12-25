@@ -914,7 +914,7 @@ export default function App() {
           {tab === 'activity' && (
             <section className="admin-page">
               <div className="directory-heading">
-                <div><span className="section-kicker">WEEKLY COMMUNITY GIVEAWAY</span><h1>Most <em>active players</em></h1><p>Ranked by the number of days players log in and successfully claim their daily points. The count resets every Monday.</p></div>
+                <div><span className="section-kicker">WEEKLY COMMUNITY GIVEAWAY</span><h1>Most <em>active players</em></h1></div>
                 <div className="directory-count"><Activity size={18}/><b>{weeklyActivity.length}</b><span>ACTIVE THIS WEEK</span></div>
               </div>
               <div className="ranking-list">
@@ -924,10 +924,10 @@ export default function App() {
                     {i < 3 && <span className={`weekly-winner-emblem weekly-winner-${i + 1}`} role="img" aria-label={i === 0 ? 'First place gold medal' : i === 1 ? 'Second place silver medal' : 'Third place bronze medal'} title={i === 0 ? '🥇 1st place' : i === 1 ? '🥈 2nd place' : '🥉 3rd place'}>{i === 0 ? '🥇' : i === 1 ? '🥈' : '🥉'}</span>}
                     <div className="avatar rank-avatar">{p.avatar_url ? <img src={p.avatar_url}/> : initials(p.username)}</div>
                     <div className="rank-person"><b>{p.username}</b><small>{i === 0 ? '1st place · Gold' : i === 1 ? '2nd place · Gold' : i === 2 ? '3rd place · Gold' : 'Active player · Bronze'}</small></div>
-                    <div style={{textAlign:'right'}}><strong>{Number(p.active_days).toLocaleString()} <small>DAYS</small></strong><small style={{display:'block',color:'var(--muted,#aaa)'}}>Login + daily claim</small></div>
+                    <div style={{textAlign:'right'}}><strong>{Number(p.score ?? p.active_days).toLocaleString()} <small>RATING</small></strong></div>
                   </article>
                 ))}
-                {weeklyActivity.length === 0 && <div className="empty-state">No successful daily claims recorded yet this week. Players appear here after logging in and claiming their daily points.</div>}
+                {weeklyActivity.length === 0 && <div className="empty-state">No activity recorded for this week yet.</div>}
               </div>
             </section>
           )}
