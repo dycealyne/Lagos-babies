@@ -2550,3 +2550,51 @@ body,.app-shell{background:var(--bg);color:#26352f}
 .weekly-winner-1 { background: rgba(255, 215, 0, 0.18); }
 .weekly-winner-2 { background: rgba(192, 204, 218, 0.18); }
 .weekly-winner-3 { background: rgba(205, 127, 50, 0.18); }
+
+
+/* Launch-day leaderboard finish: crisp hierarchy, medal accents, and responsive polish */
+.admin-page:has(.ranking-list) { max-width: 980px; }
+.admin-page .directory-heading { align-items: center; gap: 22px; margin-bottom: 24px; }
+.admin-page .directory-heading h1 { letter-spacing: -.035em; line-height: 1.08; margin: 10px 0 0; }
+.admin-page .directory-heading h1 em { color: var(--gold2); }
+.admin-page .directory-heading p { max-width: 470px; margin-top: 10px; color: #9ba19d; font-size: 12px; line-height: 1.65; }
+.admin-page .directory-count { min-width: 125px; border: 1px solid #4a402b; background: radial-gradient(ellipse at top, #3a3020 0%, #171819 75%); box-shadow: 0 10px 28px #0004; border-radius: 14px; padding: 15px 17px; color: var(--gold2); }
+.admin-page .directory-count b { font: 700 25px 'Space Mono'; color: #f7e3b0; }
+.admin-page .directory-count span { color: #9d927a; font-size: 8px; letter-spacing: .12em; }
+.ranking-list { display: grid; gap: 10px; }
+.rank-row { display: grid !important; grid-template-columns: 34px 42px minmax(0,1fr) auto; align-items: center; gap: 14px; min-width: 0; position: relative; overflow: hidden; background: linear-gradient(105deg,#1a1b1b,#111314) !important; border: 1px solid #292b2b !important; border-radius: 13px !important; padding: 14px 18px !important; margin: 0 !important; box-shadow: 0 7px 22px #0002; transition: transform .18s ease,border-color .18s ease,box-shadow .18s ease; }
+.rank-row:hover { transform: translateY(-2px); border-color: #5a4a2c !important; box-shadow: 0 12px 28px #0004; }
+.rank-row:nth-child(1) { background: linear-gradient(100deg,#302719 0%,#191817 65%) !important; border-color: #8c6b31 !important; box-shadow: inset 3px 0 #d8b66b,0 10px 28px #0003; }
+.rank-row:nth-child(2) { background: linear-gradient(100deg,#24272a 0%,#171819 65%) !important; border-color: #5a6066 !important; box-shadow: inset 3px 0 #bfc6cd,0 8px 24px #0002; }
+.rank-row:nth-child(3) { background: linear-gradient(100deg,#2b211b 0%,#171819 65%) !important; border-color: #73513a !important; box-shadow: inset 3px 0 #b47a51,0 8px 24px #0002; }
+.rank-number { font: 700 12px 'Space Mono'; color: #747b78; letter-spacing: -.04em; }
+.rank-row:nth-child(1) .rank-number { color: #e5c67e; }
+.rank-row:nth-child(2) .rank-number { color: #c8cdd2; }
+.rank-row:nth-child(3) .rank-number { color: #c18b63; }
+.weekly-winner-emblem { width: 36px; height: 36px; display: inline-grid; place-items: center; border-radius: 50%; font-size: 20px; flex: 0 0 36px; background: #2a251b; border: 1px solid #725a2c; box-shadow: inset 0 1px 4px #fff2,0 4px 12px #0005; }
+.weekly-winner-2 { background: #25292c; border-color: #666e75; }
+.weekly-winner-3 { background: #2c211a; border-color: #79533b; }
+.rank-avatar { width: 42px; height: 42px; border: 1px solid #4b4f4d; background: #202423; color: #e6d3a6; }
+.rank-person { display: grid; gap: 5px; min-width: 0; }
+.rank-person b { font-size: 13px; font-weight: 700; color: #f3f0e8; overflow-wrap: anywhere; }
+.rank-person small { font-size: 9px; color: #858d88; letter-spacing: .03em; }
+.rank-row > div:last-child { min-width: 72px; }
+.rank-row > div:last-child strong { color: #e8d3a1; font: 700 15px 'Space Mono'; white-space: nowrap; }
+.rank-row > div:last-child strong small { font: 8px 'Space Mono'; color: #99917e; letter-spacing: .1em; }
+.empty-state { border: 1px dashed #3b3e3b; border-radius: 13px; padding: 32px 22px; text-align: center; background: #121414; color: #9a9f9b; font-size: 12px; }
+@media(max-width:700px) {
+ .admin-page .directory-heading { align-items: flex-start; flex-direction: row; gap: 12px; }
+ .admin-page .directory-heading h1 { font-size: clamp(25px,7vw,34px); }
+ .admin-page .directory-heading p { font-size: 10px; max-width: 100%; }
+ .admin-page .directory-count { min-width: 84px; padding: 11px 10px; border-radius: 10px; }
+ .admin-page .directory-count b { font-size: 20px; }
+ .admin-page .directory-count span { font-size: 7px; }
+ .rank-row { grid-template-columns: 24px 34px minmax(0,1fr) auto; gap: 8px; padding: 12px 9px !important; border-radius: 10px !important; }
+ .weekly-winner-emblem { width: 30px; height: 30px; font-size: 17px; flex-basis: 30px; }
+ .rank-avatar { width: 34px; height: 34px; font-size: 11px; }
+ .rank-person b { font-size: 11px; }
+ .rank-person small { font-size: 8px; }
+ .rank-row > div:last-child { min-width: 55px; }
+ .rank-row > div:last-child strong { font-size: 11px; }
+ .rank-row > div:last-child strong small { font-size: 7px; }
+}
