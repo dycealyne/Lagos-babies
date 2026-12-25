@@ -63,6 +63,8 @@ export default function EntertainmentPage() {
   const [leaderboardGame, setLeaderboardGame] = useState('quiz');
   const [scoreLoading, setScoreLoading] = useState(true);
   const [scoreNotice, setScoreNotice] = useState('');
+  const [timerReady, setTimerReady] = useState(false);
+  const [timerStorageKey, setTimerStorageKey] = useState('');
   const [promptCompleted, setPromptCompleted] = useState(false);
   const [quizIndex, setQuizIndex] = useState(0);
   const [answer, setAnswer] = useState<number | null>(null);
@@ -124,13 +126,38 @@ export default function EntertainmentPage() {
   useEffect(() => { currentPointsRef.current = currentPoints; }, [currentPoints]);
   useEffect(() => {
     let active = true;
+    supabase.auth.getUser().then(({ data }) => {
+      if (!active) return;
+      const key = 'lagoslife-game-rounds:' + (data.user?.id || 'guest');
+      setTimerStorageKey(key);
+      try {
+        const saved = window.localStorage.getItem(key);
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (parsed.remainingByGame) setRemainingByGame(previous => ({ ...previous, ...parsed.remainingByGame }));
+          if (parsed.roundEndedByGame) setRoundEndedByGame(parsed.roundEndedByGame);
+          if (parsed.currentPoints) setCurrentPoints(previous => ({ ...previous, ...parsed.currentPoints }));
+        }
+      } catch { /* A fresh round is used if saved browser data is unavailable. */ }
+      setTimerReady(true);
+    }).catch(() => setTimerReady(true));
+    return () => { active = false; };
+  }, []);
+  useEffect(() => {
+    if (!timerReady || !timerStorageKey) return;
+    try {
+      window.localStorage.setItem(timerStorageKey, JSON.stringify({ remainingByGame, roundEndedByGame, currentPoints }));
+    } catch { /* Scores still save to the account when a round ends. */ }
+  }, [timerReady, timerStorageKey, remainingByGame, roundEndedByGame, currentPoints]);
+  useEffect(() => {
+    let active = true;
     refreshScoreboards().catch((error: any) => setScoreNotice(error?.message || 'Scoreboards could not load.'))
       .finally(() => { if (active) setScoreLoading(false); });
     return () => { active = false; };
   }, []);
   useEffect(() => {
     const remaining = remainingByGame[game] ?? ROUND_SECONDS;
-    if (roundEndedByGame[game] || remaining <= 0) return;
+    if (!timerReady || roundEndedByGame[game] || remaining <= 0) return;
     const timer = window.setInterval(() => {
       const next = Math.max(0, remaining - 1);
       setRemainingByGame(previous => ({ ...previous, [game]: next }));
@@ -141,7 +168,7 @@ export default function EntertainmentPage() {
       }
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [game, roundEndedByGame[game], remainingByGame[game]]);
+  }, [game, roundEndedByGame[game], remainingByGame[game], timerReady]);
   const awardPoints = (gameId: string, amount: number) => {
     if (roundEndedByGame[gameId]) return;
     setCurrentPoints(previous => ({ ...previous, [gameId]: (previous[gameId] || 0) + amount }));
