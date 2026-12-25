@@ -130,7 +130,7 @@ export default function EntertainmentPage() {
   }, []);
   useEffect(() => {
     const remaining = remainingByGame[game] ?? ROUND_SECONDS;
-    if (showLeaderboard || roundEndedByGame[game] || remaining <= 0) return;
+    if (roundEndedByGame[game] || remaining <= 0) return;
     const timer = window.setInterval(() => {
       const next = Math.max(0, remaining - 1);
       setRemainingByGame(previous => ({ ...previous, [game]: next }));
@@ -141,13 +141,14 @@ export default function EntertainmentPage() {
       }
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [game, showLeaderboard, roundEndedByGame[game], remainingByGame[game]]);
+  }, [game, roundEndedByGame[game], remainingByGame[game]]);
   const awardPoints = (gameId: string, amount: number) => {
     if (roundEndedByGame[gameId]) return;
     setCurrentPoints(previous => ({ ...previous, [gameId]: (previous[gameId] || 0) + amount }));
   };
   const startNewRound = () => {
     setCurrentPoints(previous => ({ ...previous, [game]: 0 }));
+    if (game === 'quiz') setScore(0);
     setRemainingByGame(previous => ({ ...previous, [game]: ROUND_SECONDS }));
     setRoundEndedByGame(previous => ({ ...previous, [game]: false }));
   };
@@ -212,7 +213,7 @@ export default function EntertainmentPage() {
     </div>}
     {!showLeaderboard && game === 'social' && <div className={'entertainment-panel' + (roundEndedByGame.social ? ' round-ended' : '')}>
       <div className="game-panel-heading"><div><span className="entertainment-kicker">GET THE CONVERSATION GOING</span><h2>Truth, Dare <em>& Choices</em></h2><p>Keep it friendly. Everyone can skip a prompt they don't like.</p></div><div className="game-score"><small>PROMPT</small><b>{cardIndex+1}</b></div></div>
-      <div className="truth-toggle"><button className={truthOrDare === 'truth' ? 'active' : ''} onClick={() => { setTruthOrDare('truth'); setPromptCompleted(false); }}>Truth</button><button className={truthOrDare === 'dare' ? 'active' : ''} onClick={() => { setTruthOrDare('dare'); setPromptCompleted(false); }}>Dare</button></div>
+      <div className="truth-toggle"><button className={truthOrDare === 'truth' ? 'active' : ''} onClick={() => setTruthOrDare('truth')}>Truth</button><button className={truthOrDare === 'dare' ? 'active' : ''} onClick={() => setTruthOrDare('dare')}>Dare</button></div>
       <div className="prompt-card"><span>{truthOrDare === 'truth' ? '✦ A LITTLE HONESTY' : '✦ YOUR FRIENDLY CHALLENGE'}</span><p>{(truthOrDare === 'truth' ? truth : dare)[cardIndex % (truthOrDare === 'truth' ? truth.length : dare.length)]}</p><button onClick={() => { setCardIndex(v => v+1); setPromptCompleted(false); }}>Another prompt <RefreshCw size={15}/></button><button className="prompt-complete" disabled={promptCompleted || roundEndedByGame.social} onClick={() => { setPromptCompleted(true); awardPoints('social', 5); }}>{promptCompleted ? 'Completed · +5 pts' : 'I completed this prompt · +5 pts'}</button></div>
       <div className="choice-card"><span className="entertainment-kicker">WOULD YOU RATHER?</span><h3>{choices[choiceIndex % choices.length][0]} <i>OR</i> {choices[choiceIndex % choices.length][1]}?</h3><div>{choices[choiceIndex % choices.length].map((v,i)=><button key={v} className={selectedChoice === i ? 'selected' : ''} onClick={() => { if (selectedChoice === null && !roundEndedByGame.social) awardPoints('social', 2); setSelectedChoice(i); }}>{v}</button>)}</div><small>{selectedChoice === null ? 'Choose your side — just for fun.' : 'You picked option ' + (selectedChoice + 1) + '. Share your choice with the room!'}</small><button className="choice-next" onClick={() => {setChoiceIndex(v=>v+1);setSelectedChoice(null);}}>Next choice <ChevronRight size={15}/></button></div>
     </div>}
