@@ -129,20 +129,19 @@ export default function EntertainmentPage() {
     return () => { active = false; };
   }, []);
   useEffect(() => {
-    if (showLeaderboard || roundEndedByGame[game]) return;
+    const remaining = remainingByGame[game] ?? ROUND_SECONDS;
+    if (showLeaderboard || roundEndedByGame[game] || remaining <= 0) return;
     const timer = window.setInterval(() => {
-      setRemainingByGame(previous => {
-        const next = Math.max(0, (previous[game] ?? ROUND_SECONDS) - 1);
-        if (next === 0) {
-          window.clearInterval(timer);
-          setRoundEndedByGame(ended => ({ ...ended, [game]: true }));
-          void saveBestScore(game, currentPointsRef.current[game] || 0);
-        }
-        return { ...previous, [game]: next };
-      });
+      const next = Math.max(0, remaining - 1);
+      setRemainingByGame(previous => ({ ...previous, [game]: next }));
+      if (next === 0) {
+        window.clearInterval(timer);
+        setRoundEndedByGame(ended => ({ ...ended, [game]: true }));
+        void saveBestScore(game, currentPointsRef.current[game] || 0);
+      }
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [game, showLeaderboard, roundEndedByGame[game]]);
+  }, [game, showLeaderboard, roundEndedByGame[game], remainingByGame[game]]);
   const awardPoints = (gameId: string, amount: number) => {
     if (roundEndedByGame[gameId]) return;
     setCurrentPoints(previous => ({ ...previous, [gameId]: (previous[gameId] || 0) + amount }));
