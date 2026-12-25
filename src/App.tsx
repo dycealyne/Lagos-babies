@@ -746,7 +746,6 @@ export default function App() {
               <div className="money-sender-coming-soon-icon"><WalletCards size={30} /></div>
               <span className="money-sender-coming-soon-label">COMING SOON</span>
               <h1>Money Sender</h1>
-              <p>We’re completing and carefully testing the full Money Sender before reopening it.</p>
               <small>Temporarily unavailable to all players. No transfers can be started here yet.</small>
             </section>
           )}
