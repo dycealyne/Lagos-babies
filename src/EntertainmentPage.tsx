@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { Award, Brain, Check, ChevronRight, CircleHelp, Dice5, Gamepad2, Lightbulb, MessageCircle, RefreshCw, Sparkles, Trophy, Vote } from 'lucide-react';
 
 type Quiz = { category: string; question: string; answers: string[]; correct: number; fact: string };
@@ -48,7 +48,7 @@ export default function EntertainmentPage() {
   const [pollIndex, setPollIndex] = useState(0);
   const [pollVote, setPollVote] = useState<number | null>(null);
   const [challengeIndex, setChallengeIndex] = useState(0);
-  const [votes, setVotes] = useState<Record<string, number>>({});
+  const [, setVotes] = useState<Record<string, number>>({});
   const quiz = quizzes[quizIndex % quizzes.length];
   const puzzle = puzzles[puzzleIndex % puzzles.length];
   const poll = polls[pollIndex % polls.length];
@@ -63,7 +63,6 @@ export default function EntertainmentPage() {
   const nextPuzzle = () => { setPuzzleIndex(v => v + 1); setPuzzleAnswer(''); setPuzzleSolved(false); setShowHint(false); };
   const submitPuzzle = () => setPuzzleSolved(puzzleAnswer.trim().toLowerCase().replace(/[^a-z]/g, '') === puzzle.a);
   const votePoll = (i: number) => { setPollVote(i); setVotes(v => ({ ...v, [poll.q]: i })); };
-  const voteKey = poll.q;
   return <section className="entertainment-page">
     <div className="entertainment-hero">
       <div className="entertainment-hero-copy">
