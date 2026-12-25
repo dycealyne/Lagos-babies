@@ -24,7 +24,22 @@ const puzzles = [
   { q: 'I have keys but no locks. I have space but no room. You can enter, but cannot go outside. What am I?', a: 'keyboard', hint: 'You use me with a computer.' },
   { q: 'The more you take, the more you leave behind. What are they?', a: 'footsteps', hint: 'Think about walking.' },
   { q: 'What has a face and two hands but no arms or legs?', a: 'clock', hint: 'It helps you keep track of time.' },
+  { q: 'What gets wetter the more it dries?', a: 'towel', hint: 'You use it after a bath.' },
+  { q: 'What has one eye but cannot see?', a: 'needle', hint: 'It is used for sewing.' },
+  { q: 'What goes up but never comes down?', a: 'age', hint: 'Everyone gets more of it each birthday.' },
+  { q: 'I speak without a mouth and hear without ears. What am I?', a: 'echo', hint: 'You may hear me in a large empty place.' },
+  { q: 'What has many teeth but cannot bite?', a: 'comb', hint: 'You use it on your hair.' },
+  { q: 'What can travel around the world while staying in one corner?', a: 'stamp', hint: 'It goes on an envelope.' },
+  { q: 'What has a neck but no head?', a: 'bottle', hint: 'You can pour a drink from it.' },
 ];
+const shufflePuzzleIndexes = () => {
+  const indexes = puzzles.map((_, index) => index);
+  for (let i = indexes.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [indexes[i], indexes[j]] = [indexes[j], indexes[i]];
+  }
+  return indexes;
+};
 const polls = [
   { q: 'Which community night should we host first?', opts: ['Music & vibes', 'Football debate', 'Movie night', 'Quiz showdown'] },
   { q: 'Choose the ultimate party food.', opts: ['Jollof rice', 'Fried rice', 'Small chops', 'Grilled fish'] },
@@ -41,6 +56,15 @@ export default function EntertainmentPage() {
   const [truthOrDare, setTruthOrDare] = useState<'truth' | 'dare'>('truth');
   const [choiceIndex, setChoiceIndex] = useState(0);
   const [selectedChoice, setSelectedChoice] = useState<number | null>(null);
+  const [puzzleOrder] = useState<number[]>(() => {
+    const order = shufflePuzzleIndexes();
+    try {
+      const previous = Number(window.localStorage.getItem('lagoslife-last-puzzle'));
+      if (order.length > 1 && order[0] === previous) [order[0], order[1]] = [order[1], order[0]];
+      window.localStorage.setItem('lagoslife-last-puzzle', String(order[0]));
+    } catch { /* Random order still works when storage is unavailable. */ }
+    return order;
+  });
   const [puzzleIndex, setPuzzleIndex] = useState(0);
   const [puzzleAnswer, setPuzzleAnswer] = useState('');
   const [puzzleSolved, setPuzzleSolved] = useState(false);
@@ -51,7 +75,7 @@ export default function EntertainmentPage() {
   const [challengeIndex, setChallengeIndex] = useState(0);
   const [, setVotes] = useState<Record<string, number>>({});
   const quiz = quizzes[quizIndex % quizzes.length];
-  const puzzle = puzzles[puzzleIndex % puzzles.length];
+  const puzzle = puzzles[puzzleOrder[puzzleIndex % puzzleOrder.length]];
   const poll = polls[pollIndex % polls.length];
   const tabs = [
     { id: 'quiz', label: 'Quiz Battle', icon: Brain },
@@ -61,7 +85,10 @@ export default function EntertainmentPage() {
   ];
   const nextQuestion = () => { setQuizIndex(v => v + 1); setAnswer(null); setRound(v => v + 1); };
   const chooseAnswer = (i: number) => { if (answer !== null) return; setAnswer(i); if (i === quiz.correct) setScore(v => v + 1); };
-  const nextPuzzle = () => { setPuzzleIndex(v => v + 1); setPuzzleAnswer(''); setPuzzleSolved(false); setPuzzleFeedback(null); setShowHint(false); };
+  const nextPuzzle = () => {
+    const nextIndex = (puzzleIndex + 1) % puzzleOrder.length;
+    try { window.localStorage.setItem('lagoslife-last-puzzle', String(puzzleOrder[nextIndex])); } catch { /* Ignore unavailable storage. */ }
+    setPuzzleIndex(v => v + 1); setPuzzleAnswer(''); setPuzzleSolved(false); setPuzzleFeedback(null); setShowHint(false); };
   const submitPuzzle = () => {
     const cleanedAnswer = puzzleAnswer.trim().toLowerCase().replace(/[^a-z]/g, '');
     if (!cleanedAnswer) { setPuzzleFeedback('empty'); setPuzzleSolved(false); return; }
