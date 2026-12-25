@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { auth, api, ws, supabase } from './supabase-client';
 import EventsPage from './EventsPage';
+import EntertainmentPage from './EntertainmentPage';
 import {
   Activity,
   Award,
@@ -661,6 +662,7 @@ export default function App() {
             ['home', 'Home', Home],
             ['activity', 'Weekly activity & giveaway', Trophy],
             ['events', 'Events', Activity],
+            ['entertainment', 'Entertainment Lounge', Sparkles],
             ['chat', 'Community chat', MessageCircle],
             ['players', 'All players', Users],
             ['ranks', 'Leaderboard', Trophy],
@@ -709,7 +711,9 @@ export default function App() {
                 ? 'Dashboard'
                 : tab === 'events'
                   ? 'Events'
-                  : tab === 'chat'
+                  : tab === 'entertainment'
+                    ? 'Entertainment Lounge'
+                    : tab === 'chat'
                   ? 'Community chat'
                   : tab === 'players'
                     ? 'Player directory'
@@ -880,6 +884,7 @@ export default function App() {
           {tab === 'events' && (
             <EventsPage role={player.role || 'player'} />
           )}
+          {tab === 'entertainment' && <EntertainmentPage />}
           {tab === 'appreciation' && (
             <section className="tribute-page">
               <div className="tribute-hero">
