@@ -1,0 +1,108 @@
+import { useMemo, useState } from 'react';
+import { Award, Brain, Check, ChevronRight, CircleHelp, Dice5, Gamepad2, Lightbulb, MessageCircle, RefreshCw, Sparkles, Trophy, Vote } from 'lucide-react';
+
+type Quiz = { category: string; question: string; answers: string[]; correct: number; fact: string };
+const quizzes: Quiz[] = [
+  { category: 'Lagos & Nigeria', question: 'What is the capital of Lagos State?', answers: ['Ikeja', 'Victoria Island', 'Epe', 'Badagry'], correct: 0, fact: 'Ikeja is the capital of Lagos State.' },
+  { category: 'Lagos & Nigeria', question: 'Which Nigerian city is known as the Coal City?', answers: ['Kano', 'Enugu', 'Ibadan', 'Jos'], correct: 1, fact: 'Enugu is popularly called the Coal City.' },
+  { category: 'General knowledge', question: 'Which planet is known as the Red Planet?', answers: ['Venus', 'Jupiter', 'Mars', 'Mercury'], correct: 2, fact: 'Iron minerals give Mars its reddish appearance.' },
+  { category: 'General knowledge', question: 'How many sides does a hexagon have?', answers: ['Five', 'Six', 'Seven', 'Eight'], correct: 1, fact: 'A hexagon has six sides.' },
+  { category: 'Music', question: 'Which instrument usually has 88 keys?', answers: ['Guitar', 'Violin', 'Piano', 'Flute'], correct: 2, fact: 'A standard full-size piano has 88 keys.' },
+  { category: 'Football', question: 'How many players does one football team start with on the pitch?', answers: ['9', '10', '11', '12'], correct: 2, fact: 'A team starts with 11 players, including the goalkeeper.' },
+  { category: 'Science', question: 'What gas do plants absorb from the air?', answers: ['Oxygen', 'Carbon dioxide', 'Nitrogen', 'Helium'], correct: 1, fact: 'Plants use carbon dioxide during photosynthesis.' },
+  { category: 'General knowledge', question: 'Which ocean is the largest?', answers: ['Atlantic', 'Indian', 'Arctic', 'Pacific'], correct: 3, fact: 'The Pacific Ocean is the largest and deepest ocean.' },
+];
+const truth = ['What is one small thing that instantly makes your day better?', 'What is the funniest misunderstanding you have ever had?', 'Which song do you know almost word for word?', 'What is one skill you wish you could master?', 'What is your most harmless unpopular opinion?'];
+const dare = ['Give someone in the room a genuine compliment.', 'Describe your day using only three emojis.', 'Share a funny two-line story.', 'Say a tongue twister three times quickly.', 'Give your best movie-trailer voice for 10 seconds.'];
+const choices = [
+  ['Always arrive 20 minutes early', 'Always arrive 20 minutes late'],
+  ['Have unlimited jollof rice', 'Have unlimited suya'],
+  ['Explore the world for free', 'Eat at your favourite restaurant for free forever'],
+  ['Be able to sing every song perfectly', 'Be able to dance every style perfectly'],
+];
+const puzzles = [
+  { q: 'I have keys but no locks. I have space but no room. You can enter, but cannot go outside. What am I?', a: 'keyboard', hint: 'You use me with a computer.' },
+  { q: 'The more you take, the more you leave behind. What are they?', a: 'footsteps', hint: 'Think about walking.' },
+  { q: 'What has a face and two hands but no arms or legs?', a: 'clock', hint: 'It helps you keep track of time.' },
+];
+const polls = [
+  { q: 'Which community night should we host first?', opts: ['Music & vibes', 'Football debate', 'Movie night', 'Quiz showdown'] },
+  { q: 'Choose the ultimate party food.', opts: ['Jollof rice', 'Fried rice', 'Small chops', 'Grilled fish'] },
+];
+const challenges = ['Post your best Lagos-style caption for a random photo.', 'Share a song that always lifts your mood.', 'Give a shout-out to a player who makes the community better.'];
+
+export default function EntertainmentPage() {
+  const [game, setGame] = useState('quiz');
+  const [quizIndex, setQuizIndex] = useState(0);
+  const [answer, setAnswer] = useState<number | null>(null);
+  const [score, setScore] = useState(0);
+  const [round, setRound] = useState(1);
+  const [cardIndex, setCardIndex] = useState(0);
+  const [truthOrDare, setTruthOrDare] = useState<'truth' | 'dare'>('truth');
+  const [choiceIndex, setChoiceIndex] = useState(0);
+  const [selectedChoice, setSelectedChoice] = useState<number | null>(null);
+  const [puzzleIndex, setPuzzleIndex] = useState(0);
+  const [puzzleAnswer, setPuzzleAnswer] = useState('');
+  const [puzzleSolved, setPuzzleSolved] = useState(false);
+  const [showHint, setShowHint] = useState(false);
+  const [pollIndex, setPollIndex] = useState(0);
+  const [pollVote, setPollVote] = useState<number | null>(null);
+  const [challengeIndex, setChallengeIndex] = useState(0);
+  const [votes, setVotes] = useState<Record<string, number>>({});
+  const quiz = quizzes[quizIndex % quizzes.length];
+  const puzzle = puzzles[puzzleIndex % puzzles.length];
+  const poll = polls[pollIndex % polls.length];
+  const tabs = [
+    { id: 'quiz', label: 'Quiz Battle', icon: Brain },
+    { id: 'social', label: 'Truth or Dare', icon: Dice5 },
+    { id: 'puzzle', label: 'Word & Puzzles', icon: Lightbulb },
+    { id: 'fun', label: 'Community Fun', icon: Vote },
+  ];
+  const nextQuestion = () => { setQuizIndex(v => v + 1); setAnswer(null); setRound(v => v + 1); };
+  const chooseAnswer = (i: number) => { if (answer !== null) return; setAnswer(i); if (i === quiz.correct) setScore(v => v + 1); };
+  const nextPuzzle = () => { setPuzzleIndex(v => v + 1); setPuzzleAnswer(''); setPuzzleSolved(false); setShowHint(false); };
+  const submitPuzzle = () => setPuzzleSolved(puzzleAnswer.trim().toLowerCase().replace(/[^a-z]/g, '') === puzzle.a);
+  const votePoll = (i: number) => { setPollVote(i); setVotes(v => ({ ...v, [poll.q]: i })); };
+  const voteKey = poll.q;
+  return <section className="entertainment-page">
+    <div className="entertainment-hero">
+      <div className="entertainment-hero-copy">
+        <span className="entertainment-kicker"><Sparkles size={13}/> THE LAGOS BABIES PLAYGROUND</span>
+        <h1>Let the <em>fun begin.</em></h1>
+        <p>Take a break, challenge your mind, laugh with the community and make a little noise.</p>
+        <div className="entertainment-safe"><ShieldIcon /> Just for fun · No real-money games · No wallet deductions</div>
+      </div>
+      <div className="entertainment-hero-mark"><Gamepad2 size={42}/><span>PLAY<br/>TOGETHER</span></div>
+    </div>
+    <div className="entertainment-tabs" role="tablist" aria-label="Entertainment games">
+      {tabs.map(t => <button key={t.id} type="button" role="tab" aria-selected={game === t.id} className={game === t.id ? 'active' : ''} onClick={() => setGame(t.id)}><t.icon size={16}/><span>{t.label}</span></button>)}
+    </div>
+    {game === 'quiz' && <div className="entertainment-panel">
+      <div className="game-panel-heading"><div><span className="entertainment-kicker">QUICK-FIRE KNOWLEDGE</span><h2>Quiz <em>Battle</em></h2><p>Pick an answer, build your streak and beat your personal best.</p></div><div className="game-score"><small>YOUR SCORE</small><b>{score}</b></div></div>
+      <div className="quiz-meta"><span>{quiz.category}</span><span>QUESTION {round}</span></div>
+      <h3 className="quiz-question">{quiz.question}</h3>
+      <div className="quiz-options">{quiz.answers.map((v,i) => <button key={v} disabled={answer !== null} className={answer === null ? '' : i === quiz.correct ? 'correct' : answer === i ? 'incorrect' : ''} onClick={() => chooseAnswer(i)}><span>{String.fromCharCode(65+i)}</span>{v}{answer !== null && i === quiz.correct && <Check size={17}/>}</button>)}</div>
+      {answer !== null && <div className={'answer-feedback ' + (answer === quiz.correct ? 'good' : 'try-again')}><b>{answer === quiz.correct ? 'Correct. Nice one!' : 'Not quite — keep going.'}</b><span>{quiz.fact}</span><button onClick={nextQuestion}>Next question <ChevronRight size={15}/></button></div>}
+      <div className="game-footnote"><Trophy size={14}/> Your score is for this play session only.</div>
+    </div>}
+    {game === 'social' && <div className="entertainment-panel">
+      <div className="game-panel-heading"><div><span className="entertainment-kicker">GET THE CONVERSATION GOING</span><h2>Truth, Dare <em>& Choices</em></h2><p>Keep it friendly. Everyone can skip a prompt they don't like.</p></div><div className="game-score"><small>PROMPT</small><b>{cardIndex+1}</b></div></div>
+      <div className="truth-toggle"><button className={truthOrDare === 'truth' ? 'active' : ''} onClick={() => setTruthOrDare('truth')}>Truth</button><button className={truthOrDare === 'dare' ? 'active' : ''} onClick={() => setTruthOrDare('dare')}>Dare</button></div>
+      <div className="prompt-card"><span>{truthOrDare === 'truth' ? '✦ A LITTLE HONESTY' : '✦ YOUR FRIENDLY CHALLENGE'}</span><p>{(truthOrDare === 'truth' ? truth : dare)[cardIndex % (truthOrDare === 'truth' ? truth.length : dare.length)]}</p><button onClick={() => setCardIndex(v => v+1)}>Another prompt <RefreshCw size={15}/></button></div>
+      <div className="choice-card"><span className="entertainment-kicker">WOULD YOU RATHER?</span><h3>{choices[choiceIndex % choices.length][0]} <i>OR</i> {choices[choiceIndex % choices.length][1]}?</h3><div>{choices[choiceIndex % choices.length].map((v,i)=><button key={v} className={selectedChoice === i ? 'selected' : ''} onClick={() => setSelectedChoice(i)}>{v}</button>)}</div><small>{selectedChoice === null ? 'Choose your side — just for fun.' : 'You picked option ' + (selectedChoice + 1) + '. Share your choice with the room!'}</small><button className="choice-next" onClick={() => {setChoiceIndex(v=>v+1);setSelectedChoice(null);}}>Next choice <ChevronRight size={15}/></button></div>
+    </div>}
+    {game === 'puzzle' && <div className="entertainment-panel">
+      <div className="game-panel-heading"><div><span className="entertainment-kicker">GIVE YOUR BRAIN A WORKOUT</span><h2>Word & <em>Puzzle Arena</em></h2><p>Riddles, clues and quick brain teasers.</p></div><div className="game-score"><small>PUZZLE</small><b>{puzzleIndex+1}</b></div></div>
+      <div className="puzzle-card"><div className="puzzle-icon"><CircleHelp size={25}/></div><span className="entertainment-kicker">RIDDLE ME THIS</span><h3>{puzzle.q}</h3><form onSubmit={e=>{e.preventDefault();submitPuzzle();}}><input value={puzzleAnswer} onChange={e=>setPuzzleAnswer(e.target.value)} placeholder="Type your answer..." aria-label="Puzzle answer"/><button type="submit">Check answer</button></form>{showHint && <p className="puzzle-hint">Hint: {puzzle.hint}</p>}{puzzleSolved && <div className="puzzle-success"><Check size={16}/> That's it! You solved the riddle.</div>}{!puzzleSolved && <button className="puzzle-hint-btn" onClick={()=>setShowHint(true)}>Need a hint?</button>}<button className="puzzle-next" onClick={nextPuzzle}>Next riddle <ChevronRight size={15}/></button></div>
+    </div>}
+    {game === 'fun' && <div className="entertainment-panel">
+      <div className="game-panel-heading"><div><span className="entertainment-kicker">THE COMMUNITY DECIDES</span><h2>Community <em>Fun Zone</em></h2><p>Quick polls, player challenges and good vibes.</p></div><div className="game-score"><small>YOUR VOTE</small><b>{pollVote === null ? '—' : '✓'}</b></div></div>
+      <div className="fun-grid">
+        <div className="poll-card"><span className="entertainment-kicker">COMMUNITY POLL</span><h3>{poll.q}</h3>{poll.opts.map((v,i)=><button key={v} className={pollVote === i ? 'voted' : ''} disabled={pollVote !== null} onClick={()=>votePoll(i)}>{v}{pollVote === i && <Check size={15}/>}</button>)}{pollVote !== null && <small>Vote saved on this device for this session.</small>}<button className="poll-next" onClick={()=>{setPollIndex(v=>v+1);setPollVote(null);}}>Next poll <ChevronRight size={14}/></button></div>
+        <div className="challenge-card"><span className="entertainment-kicker">PLAYER CHALLENGE</span><div className="challenge-icon"><Award size={24}/></div><h3>Today's good-vibes challenge</h3><p>{challenges[challengeIndex % challenges.length]}</p><button onClick={()=>setChallengeIndex(v=>v+1)}>Get another challenge <RefreshCw size={14}/></button></div>
+      </div>
+      <p className="game-footnote"><MessageCircle size={14}/> Share your poll choice or challenge response in Community Chat.</p>
+    </div>}
+  </section>;
+}
+function ShieldIcon(){return <span className="entertainment-shield">✓</span>}
