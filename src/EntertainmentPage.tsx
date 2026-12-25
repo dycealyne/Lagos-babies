@@ -44,6 +44,7 @@ export default function EntertainmentPage() {
   const [puzzleIndex, setPuzzleIndex] = useState(0);
   const [puzzleAnswer, setPuzzleAnswer] = useState('');
   const [puzzleSolved, setPuzzleSolved] = useState(false);
+  const [puzzleFeedback, setPuzzleFeedback] = useState<'correct' | 'wrong' | 'empty' | null>(null);
   const [showHint, setShowHint] = useState(false);
   const [pollIndex, setPollIndex] = useState(0);
   const [pollVote, setPollVote] = useState<number | null>(null);
@@ -60,8 +61,14 @@ export default function EntertainmentPage() {
   ];
   const nextQuestion = () => { setQuizIndex(v => v + 1); setAnswer(null); setRound(v => v + 1); };
   const chooseAnswer = (i: number) => { if (answer !== null) return; setAnswer(i); if (i === quiz.correct) setScore(v => v + 1); };
-  const nextPuzzle = () => { setPuzzleIndex(v => v + 1); setPuzzleAnswer(''); setPuzzleSolved(false); setShowHint(false); };
-  const submitPuzzle = () => setPuzzleSolved(puzzleAnswer.trim().toLowerCase().replace(/[^a-z]/g, '') === puzzle.a);
+  const nextPuzzle = () => { setPuzzleIndex(v => v + 1); setPuzzleAnswer(''); setPuzzleSolved(false); setPuzzleFeedback(null); setShowHint(false); };
+  const submitPuzzle = () => {
+    const cleanedAnswer = puzzleAnswer.trim().toLowerCase().replace(/[^a-z]/g, '');
+    if (!cleanedAnswer) { setPuzzleFeedback('empty'); setPuzzleSolved(false); return; }
+    const isCorrect = cleanedAnswer === puzzle.a;
+    setPuzzleSolved(isCorrect);
+    setPuzzleFeedback(isCorrect ? 'correct' : 'wrong');
+  };
   const votePoll = (i: number) => { setPollVote(i); setVotes(v => ({ ...v, [poll.q]: i })); };
   return <section className="entertainment-page">
     <div className="entertainment-hero">
@@ -92,7 +99,7 @@ export default function EntertainmentPage() {
     </div>}
     {game === 'puzzle' && <div className="entertainment-panel">
       <div className="game-panel-heading"><div><span className="entertainment-kicker">GIVE YOUR BRAIN A WORKOUT</span><h2>Word & <em>Puzzle Arena</em></h2><p>Riddles, clues and quick brain teasers.</p></div><div className="game-score"><small>PUZZLE</small><b>{puzzleIndex+1}</b></div></div>
-      <div className="puzzle-card"><div className="puzzle-icon"><CircleHelp size={25}/></div><span className="entertainment-kicker">RIDDLE ME THIS</span><h3>{puzzle.q}</h3><form onSubmit={e=>{e.preventDefault();submitPuzzle();}}><input value={puzzleAnswer} onChange={e=>setPuzzleAnswer(e.target.value)} placeholder="Type your answer..." aria-label="Puzzle answer"/><button type="submit">Check answer</button></form>{showHint && <p className="puzzle-hint">Hint: {puzzle.hint}</p>}{puzzleSolved && <div className="puzzle-success"><Check size={16}/> That's it! You solved the riddle.</div>}{!puzzleSolved && <button className="puzzle-hint-btn" onClick={()=>setShowHint(true)}>Need a hint?</button>}<button className="puzzle-next" onClick={nextPuzzle}>Next riddle <ChevronRight size={15}/></button></div>
+      <div className="puzzle-card"><div className="puzzle-icon"><CircleHelp size={25}/></div><span className="entertainment-kicker">RIDDLE ME THIS</span><h3>{puzzle.q}</h3><form onSubmit={e=>{e.preventDefault();submitPuzzle();}}><input value={puzzleAnswer} onChange={e=>{setPuzzleAnswer(e.target.value);setPuzzleFeedback(null);setPuzzleSolved(false);}} placeholder="Type your answer..." aria-label="Puzzle answer"/><button type="submit">Check answer</button></form>{showHint && <p className="puzzle-hint">Hint: {puzzle.hint}</p>}{puzzleFeedback === 'correct' && <div className="puzzle-success"><Check size={16}/> That's it! You solved the riddle.</div>}{puzzleFeedback === 'wrong' && <div className="puzzle-error" role="status">Not quite. That's not the answer — try again or use a hint.</div>}{puzzleFeedback === 'empty' && <div className="puzzle-error" role="status">Please type an answer first.</div>}{!puzzleSolved && <button className="puzzle-hint-btn" onClick={()=>setShowHint(true)}>Need a hint?</button>}<button className="puzzle-next" onClick={nextPuzzle}>Next riddle <ChevronRight size={15}/></button></div>
     </div>}
     {game === 'fun' && <div className="entertainment-panel">
       <div className="game-panel-heading"><div><span className="entertainment-kicker">THE COMMUNITY DECIDES</span><h2>Community <em>Fun Zone</em></h2><p>Quick polls, player challenges and good vibes.</p></div><div className="game-score"><small>YOUR VOTE</small><b>{pollVote === null ? '—' : '✓'}</b></div></div>
