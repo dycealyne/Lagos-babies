@@ -335,7 +335,51 @@ export default function EntertainmentPage() {
     if (isCorrect) awardPoints('puzzle', 15);
     setPuzzleFeedback(isCorrect ? 'correct' : 'wrong');
   };
-  const votePoll = (i: number) => { if (pollVote !== null || roundEndedByGame.fun) return; setPollVote(i); setVotes(v => ({ ...v, [poll.q]: i })); awardPoints('fun', 2); };
+  const loadPollResults = async () => {
+    const { data, error } = await supabase.from('community_poll_votes').select('option_index,user_id').eq('poll_key', currentPollKey);
+    if (error) throw error;
+    const counts = Array(poll.opts.length).fill(0);
+    let ownVote: number | null = null;
+    const { data: authData } = await supabase.auth.getUser();
+    (data || []).forEach((row: any) => { if (counts[row.option_index] !== undefined) counts[row.option_index]++; if (row.user_id === authData.user?.id) ownVote = row.option_index; });
+    setPollCounts(counts); setPollVote(ownVote);
+  };
+  useEffect(() => {
+    let active = true;
+    loadPollResults().catch((e:any) => { if(active) setFeedbackNotice(e?.message || 'Poll results could not load.'); });
+    const channel = supabase.channel('community-poll-' + currentPollKey).on('postgres_changes', {event:'INSERT',schema:'public',table:'community_poll_votes',filter:'poll_key=eq.' + currentPollKey}, () => { if(active) void loadPollResults(); }).subscribe();
+    return () => { active = false; void supabase.removeChannel(channel); };
+  }, [currentPollKey]);
+  useEffect(() => {
+    let active = true;
+    const loadResponses = async () => {
+      const { data, error } = await supabase.from('community_challenge_responses').select('id,response,created_at,players(username)').eq('challenge_key', currentChallenge).order('created_at',{ascending:false}).limit(40);
+      if(error) throw error;
+      if(active) setChallengeResponses((data || []).map((r:any)=>({id:r.id,response:r.response,created_at:r.created_at,username:r.players?.username || 'Community player'})));
+    };
+    loadResponses().catch((e:any)=>{if(active)setFeedbackNotice(e?.message || 'Challenge responses could not load.');});
+    const channel = supabase.channel('challenge-responses-' + currentChallenge).on('postgres_changes',{event:'INSERT',schema:'public',table:'community_challenge_responses',filter:'challenge_key=eq.' + currentChallenge},()=>{if(active)void loadResponses();}).subscribe();
+    return ()=>{active=false;void supabase.removeChannel(channel);};
+  }, [currentChallenge]);
+  const votePoll = async (i: number) => {
+    if (pollVote !== null || roundEndedByGame.fun) return;
+    const { data: authData } = await supabase.auth.getUser();
+    if (!authData.user) { setFeedbackNotice('Please sign in to vote.'); return; }
+    const { error } = await supabase.from('community_poll_votes').insert({poll_key:currentPollKey,option_index:i,user_id:authData.user.id});
+    if(error) { setFeedbackNotice(error.code === '23505' ? 'You already voted in this poll.' : (error.message || 'Vote could not be save.')); await loadPollResults(); return; }
+    setFeedbackNotice('Your vote is counted for the whole community.');
+    await loadPollResults(); awardPoints('fun',2);
+  };
+  const submitChallengeResponse = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const response = challengeText.trim();
+    if(response.length < 2 || response.length > 500) { setFeedbackNotice('Write a response between 2 and 500 characters.'); return; }
+    const { data: authData } = await supabase.auth.getUser();
+    if(!authData.user) { setFeedbackNotice('Please sign in to post a challenge response.'); return; }
+    const { error } = await supabase.from('community_challenge_responses').insert({challenge_key:currentChallenge,user_id:authData.user.id,response});
+    if(error) { setFeedbackNotice(error.message || 'Response could not be posted.'); return; }
+    setChallengeText(''); setFeedbackNotice('Your response is now visible to the community.');
+  };
   return <section className="entertainment-page">
     <div className="entertainment-hero">
       <div className="entertainment-hero-copy">
