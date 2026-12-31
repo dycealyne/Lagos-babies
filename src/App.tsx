@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Component, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { auth, api, ws, supabase } from './supabase-client';
 import EventsPage from './EventsPage';
 import EntertainmentPage from './EntertainmentPage';
@@ -107,6 +107,38 @@ function medalFor(points: number) {
 }
 function initials(name = 'LB') {
   return String(name || 'LB').slice(0, 2).toUpperCase();
+}
+
+class EntertainmentErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean; message: string }> {
+  state = { hasError: false, message: '' };
+
+  static getDerivedStateFromError(error: unknown) {
+    return {
+      hasError: true,
+      message: error instanceof Error ? error.message : 'An unexpected rendering error occurred.',
+    };
+  }
+
+  componentDidCatch(error: Error) {
+    console.error('Entertainment Lounge render error:', error);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <section className="entertainment-page">
+          <div className="entertainment-panel">
+            <span className="entertainment-kicker">ENTERTAINMENT LOUNGE</span>
+            <h2>This section hit a problem.</h2>
+            <p>The rest of Lagos Babies is still available. Please reload this section and try again.</p>
+            <p role="status">{this.state.message}</p>
+            <button type="button" onClick={() => window.location.reload()}>Reload page</button>
+          </div>
+        </section>
+      );
+    }
+    return this.props.children;
+  }
 }
 
 export default function App() {
@@ -884,7 +916,7 @@ export default function App() {
           {tab === 'events' && (
             <EventsPage role={player.role || 'player'} />
           )}
-          {tab === 'entertainment' && <EntertainmentPage />}
+          {tab === 'entertainment' && <EntertainmentErrorBoundary><EntertainmentPage /></EntertainmentErrorBoundary>}
           {tab === 'appreciation' && (
             <section className="tribute-page">
               <div className="tribute-hero">
