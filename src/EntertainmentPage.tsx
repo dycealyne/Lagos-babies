@@ -100,7 +100,6 @@ const puzzles = [
   { q: 'What has many teeth but cannot bite?', a: 'comb', hint: 'You use it on your hair.' },
   { q: 'What can travel around the world while staying in one corner?', a: 'stamp', hint: 'It goes on an envelope.' },
   { q: 'What has a neck but no head?', a: 'bottle', hint: 'You can pour a drink from it.' },
-,
   { q: 'What has words but never speaks?', a: 'book', hint: 'You can read me.' },
   { q: 'What has a thumb and four fingers but is not alive?', a: 'glove', hint: 'You wear me on your hand.' },
   { q: 'What has cities but no houses, forests but no trees, and rivers but no water?', a: 'map', hint: 'You use me to find places.' },
@@ -134,7 +133,6 @@ const shufflePuzzleIndexes = () => shuffleIndexes(puzzles.length);
 const polls = [
   { q: 'Which community night should we host first?', opts: ['Music & vibes', 'Football debate', 'Movie night', 'Quiz showdown'] },
   { q: 'Choose the ultimate party food.', opts: ['Jollof rice', 'Fried rice', 'Small chops', 'Grilled fish'] },
-,
   { q: 'Which new feature should get a community spotlight?', opts: ['Player of the week', 'Creative photo challenge', 'Music recommendations', 'Friendly quiz night'] },
   { q: 'What is the best way to spend a free Saturday?', opts: ['Relax at home', 'Explore somewhere new', 'Meet friends', 'Watch a big match'] },
   { q: 'Pick a theme for our next fun challenge.', opts: ['Throwback memories', 'Lagos street style', 'Talent showcase', 'Food favourites'] },
