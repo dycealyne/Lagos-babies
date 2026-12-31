@@ -75,7 +75,8 @@ export default function CommunityFunZone() {
     setLoading(true);
     const { data, error } = await supabase.from('community_challenge_responses')
       .select('id,response,created_at,user_id,players(username)')
-      .eq('challenge_key', activityKey).order('created_at', { ascending: false }).limit(60);
+      .in('challenge_key', mode === 'leaders' ? ['daily-challenge:' + today, 'caption-battle:' + today] : [activityKey])
+      .order('created_at', { ascending: false }).limit(100);
     if (error) { setNotice(error.message || 'Could not load community entries.'); setLoading(false); return; }
     const rows = (data || []).map((row: any) => ({ id: row.id, response: row.response, created_at: row.created_at, user_id: row.user_id, username: row.players?.username || 'Community player' }));
     setEntries(rows);
@@ -85,12 +86,12 @@ export default function CommunityFunZone() {
       else setReactionRows((reacts || []) as Reaction[]);
     } else setReactionRows([]);
     setLoading(false);
-  }, [activityKey]);
+  }, [activityKey, mode, today]);
 
   useEffect(() => {
     void loadFeed();
     const channel = supabase.channel('fun-feed-' + activityKey)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'community_challenge_responses', filter: 'challenge_key=eq.' + activityKey }, () => { void loadFeed(); })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'community_challenge_responses' }, () => { void loadFeed(); })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'community_fun_reactions' }, () => { void loadFeed(); })
       .subscribe();
     return () => { void supabase.removeChannel(channel); };
