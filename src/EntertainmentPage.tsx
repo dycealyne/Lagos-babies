@@ -209,11 +209,16 @@ export default function EntertainmentPage() {
   const [showHint, setShowHint] = useState(false);
   const [pollIndex, setPollIndex] = useState(0);
   const [pollVote, setPollVote] = useState<number | null>(null);
+  const [pollCounts, setPollCounts] = useState<number[]>([]);
   const [challengeIndex, setChallengeIndex] = useState(0);
-  const [, setVotes] = useState<Record<string, number>>({});
+  const [challengeText, setChallengeText] = useState('');
+  const [challengeResponses, setChallengeResponses] = useState<Array<{ id: string; response: string; created_at: string; username: string }>>([]);
+  const [feedbackNotice, setFeedbackNotice] = useState('');
   const quiz = quizzes[quizOrder[quizIndex % quizOrder.length]];
   const puzzle = puzzles[puzzleOrder[puzzleIndex % puzzleOrder.length]];
   const poll = polls[pollOrder[pollIndex % pollOrder.length]];
+  const currentPollKey = poll.q;
+  const currentChallenge = challenges[challengeOrder[challengeIndex % challengeOrder.length]];
   const refreshScoreboards = async () => {
     const { data, error } = await supabase.from('game_best_scores').select('game_id,best_score,user_id').order('best_score', { ascending: false });
     if (error) throw error;
