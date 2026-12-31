@@ -38,8 +38,8 @@ const mysteryPlayers = [
   { clues: ['I am a Nigerian footballer.', 'I captained the Super Eagles.', 'I played as a goalkeeper.'], answer: 'Vincent Enyeama' }
 ];
 const reactions = [{ key: 'heart', label: '❤️', icon: Heart }, { key: 'fire', label: '🔥', icon: Flame }, { key: 'laugh', label: '😂', icon: Laugh }, { key: 'clap', label: '👏', icon: Award }];
-const dayStamp = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Lagos', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-const dayNumber = () => Math.floor((Date.parse(dayStamp() + 'T00:00:00Z') - Date.parse(new Date().getUTCFullYear() + '-01-01T00:00:00Z')) / 86400000);
+const dayStamp = () => { const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Lagos', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date()); const part = (type: string) => parts.find(item => item.type === type)?.value || '00'; return part('year') + '-' + part('month') + '-' + part('day'); };
+const dayNumber = () => { const stamp = dayStamp(); const year = Number(stamp.slice(0, 4)); return Math.floor((Date.parse(stamp + 'T00:00:00Z') - Date.parse(year + '-01-01T00:00:00Z')) / 86400000); };
 const initials = (value: string) => (value || 'LB').slice(0, 2).toUpperCase();
 
 export default function CommunityFunZone() {
@@ -91,6 +91,7 @@ export default function CommunityFunZone() {
     void loadFeed();
     const channel = supabase.channel('fun-feed-' + activityKey)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'community_challenge_responses', filter: 'challenge_key=eq.' + activityKey }, () => { void loadFeed(); })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'community_fun_reactions' }, () => { void loadFeed(); })
       .subscribe();
     return () => { void supabase.removeChannel(channel); };
   }, [activityKey, loadFeed]);
